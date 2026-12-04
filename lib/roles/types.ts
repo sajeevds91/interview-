@@ -33,11 +33,27 @@ export type TaskGroup = {
   tasks: Task[];
 };
 
+export type StoredFile = { id: string; name: string; type: string; size: number };
+
+export type WorkHistory = {
+  lastEmployer: string;
+  lastJobTitle: string;
+  lastFrom?: string; // YYYY-MM
+  lastTo?: string; // YYYY-MM, empty = still working there
+  stillThere: boolean;
+  lastSalary: number; // LKR per month
+  previousWorkplaces?: string;
+  reasonForLeaving?: string;
+};
+
 export type Application = {
   name: string;
   email: string;
   phone: string;
   location: string;
+  dob?: string; // YYYY-MM-DD
+  cv?: StoredFile;
+  work?: WorkHistory;
   linkedin?: string;
   cvLink?: string;
   noticePeriod: string;
@@ -53,6 +69,8 @@ export type ScoreSettings = {
   salaryBudgetMax: number;
 };
 
+export type RoleBudget = ScoreSettings;
+
 export type ScoreLine = { label: string; points: number; max: number; note?: string };
 
 export type ScoreResult = {
@@ -66,6 +84,11 @@ export type ScoreResult = {
 export type Role = {
   slug: string;
   title: string;
+  /** Inactive roles keep their candidates in the dashboard but stop taking applications. */
+  active: boolean;
+  /** Profile question shown as "Background" in the candidate list. */
+  headlineQuestion: string;
+  salaryPlaceholder: string;
   team: string;
   location: string;
   summary: string;
@@ -85,4 +108,14 @@ export const NOTICE_OPTIONS: (Option & { points: number })[] = [
 
 export function noticeLabel(v: string) {
   return NOTICE_OPTIONS.find((o) => o.value === v)?.label ?? v;
+}
+
+export function ageFrom(dob?: string, now = new Date()) {
+  if (!dob) return undefined;
+  const d = new Date(dob + "T00:00:00Z");
+  if (isNaN(d.getTime())) return undefined;
+  let age = now.getUTCFullYear() - d.getUTCFullYear();
+  const m = now.getUTCMonth() - d.getUTCMonth();
+  if (m < 0 || (m === 0 && now.getUTCDate() < d.getUTCDate())) age--;
+  return age;
 }

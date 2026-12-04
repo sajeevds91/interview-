@@ -13,6 +13,8 @@ const ideal: Application = {
   email: "nimal@example.com",
   phone: "0771234567",
   location: "Colombo 05",
+  dob: "1996-04-12",
+  work: { lastEmployer: "Café Group", lastJobTitle: "Accountant", lastFrom: "2021-02", stillThere: true, lastSalary: 140000 },
   noticePeriod: "1m",
   salaryExpectation: 150000,
   salaryNegotiable: true,
@@ -82,6 +84,8 @@ test("'can do' scores less than 'done it', 'can't' scores zero for tasks", () =>
 
 test("validation rejects missing fields and accepts a full application", () => {
   assert.ok(Object.keys(validateApplication(accountant, {}).errors).length > 10);
+  const noWork = validateApplication(accountant, { ...ideal, work: undefined, dob: "" }).errors;
+  assert.ok(noWork.dob && noWork["work.lastEmployer"] && noWork["work.lastSalary"]);
   const ok = validateApplication(accountant, { ...ideal, salaryExpectation: "150,000", salaryNegotiable: "yes" });
   assert.deepEqual(ok.errors, {});
   assert.equal(ok.app!.salaryExpectation, 150000);
@@ -94,4 +98,61 @@ test("slots respect working hours in Sri Lanka time and skip booked ones", () =>
   assert.equal(slots[0], "2026-11-09T05:00:00.000Z"); // 10:30 Colombo (10:00 is booked)
   assert.equal(slots.filter((s) => s.startsWith("2026-11-09")).length, 3);
   assert.ok(!slots.some((s) => s.startsWith("2026-11-14") || s.startsWith("2026-11-15")), "no weekend slots");
+});
+
+import { dataEntry } from "../lib/roles/data-entry";
+import { ROLES, OPEN_ROLES } from "../lib/roles";
+import { checkCv } from "../lib/files";
+import { ageFrom } from "../lib/roles/types";
+
+const deTasks = (v: TaskAnswer) => Object.fromEntries(dataEntry.taskGroups.flatMap((g) => g.tasks.map((t) => [t.id, v])));
+const deIdeal: Application = {
+  ...ideal,
+  salaryExpectation: 38000,
+  work: { lastEmployer: "Keells", lastJobTitle: "Data Entry Clerk", lastFrom: "2022-01", stillThere: true, lastSalary: 32000 },
+  profile: {
+    education: "aat_12", years: "1_2", industry: ["fnb", "retail"], software: ["excel", "qbo", "pos"],
+    excel: "advanced", typing: "45_60", short_stints: "0", sinhala: "fluent", english: "good", outlet_visits: "yes",
+    recon_example: "Check for a short deposit, a cash payout, or a refund recorded in the POS.",
+  },
+  tasks: deTasks("experienced"),
+};
+const deBudget = { salaryBudgetMin: 30000, salaryBudgetMax: 45000 };
+
+test("only the data entry role is open; accountant is closed", () => {
+  assert.deepEqual(OPEN_ROLES.map((r) => r.slug), ["data-entry"]);
+  assert.ok(ROLES.some((r) => r.slug === "accountant" && !r.active));
+  assert.equal(dataEntry.salaryPlaceholder, "35,000");
+});
+
+test("strong data entry candidate scores high with no flags", () => {
+  const r = dataEntry.score(deIdeal, deBudget);
+  assert.equal(r.band, "strong");
+  assert.ok(r.total >= 90, `total ${r.total}`);
+  assert.deepEqual(r.flags, []);
+  assert.deepEqual(validateApplication(dataEntry, deIdeal).errors, {});
+});
+
+test("data entry red flags", () => {
+  const r = dataEntry.score(
+    { ...deIdeal, salaryExpectation: 70000, profile: { ...deIdeal.profile, years: "none", excel: "basic", typing: "lt30", outlet_visits: "no" }, tasks: deTasks("cannot") },
+    deBudget,
+  );
+  const j = r.flags.join(" | ");
+  for (const f of ["No data entry", "basic Excel", "under 30", "visit outlets", "core tasks", "above budget", "more than last salary"]) assert.ok(j.includes(f), `missing ${f} in ${j}`);
+  assert.equal(r.band, "weak");
+});
+
+test("CV checks: type, size and file signature", () => {
+  const pdf = new Uint8Array([0x25, 0x50, 0x44, 0x46, 0x2d]);
+  assert.deepEqual(checkCv("cv.pdf", pdf), { mime: "application/pdf" });
+  assert.ok("error" in checkCv("cv.exe", pdf));
+  assert.ok("error" in checkCv("cv.pdf", new Uint8Array([1, 2, 3, 4])));
+  assert.ok("error" in checkCv("cv.pdf", new Uint8Array(0)));
+  assert.ok("error" in checkCv("cv.pdf", new Uint8Array(6 * 1024 * 1024).fill(0x25)));
+});
+
+test("age from date of birth", () => {
+  assert.equal(ageFrom("2000-12-05", new Date("2026-12-04T00:00:00Z")), 25);
+  assert.equal(ageFrom("2000-12-04", new Date("2026-12-04T00:00:00Z")), 26);
 });

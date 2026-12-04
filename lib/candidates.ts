@@ -5,7 +5,7 @@ import { sendEmail } from "./email";
 import { buildIcs } from "./ics";
 import { getRole } from "./roles";
 import type { Application, ScoreResult } from "./roles/types";
-import { getSettings, type Settings } from "./settings";
+import { budgetFor, getSettings, type Settings } from "./settings";
 import { generateSlots } from "./slots";
 import { fmtDateTime } from "./time";
 
@@ -53,7 +53,7 @@ const firstName = (c: Candidate) => c.app.name.split(/\s+/)[0];
 export function scoreCandidate(c: Candidate, s: Settings): ScoreResult {
   const role = getRole(c.role);
   if (!role) return { total: 0, lines: [], flags: ["Unknown role"], strengths: [], band: "weak" };
-  const r = role.score(c.app, s);
+  const r = role.score(c.app, budgetFor(s, c.role));
   if (c.duplicateOf) r.flags = [...r.flags, "Applied more than once"];
   return r;
 }
@@ -102,7 +102,7 @@ export async function createCandidate(roleSlug: string, app: Application) {
     await sendEmail({
       to: process.env.ADMIN_NOTIFY_EMAIL,
       subject: `New ${role.title} applicant: ${app.name} — ${score.total}/100`,
-      text: `${app.name} (${app.location}) scored ${score.total}/100.\nSalary: LKR ${app.salaryExpectation.toLocaleString()} · Notice: ${app.noticePeriod}\nRed flags: ${score.flags.length ? score.flags.join("; ") : "none"}`,
+      text: `${app.name} (${app.location}) scored ${score.total}/100.\nSalary: LKR ${app.salaryExpectation.toLocaleString()}${app.work?.lastSalary ? ` (last: LKR ${app.work.lastSalary.toLocaleString()})` : ""} · Notice: ${app.noticePeriod}\nRed flags: ${score.flags.length ? score.flags.join("; ") : "none"}`,
       cta: { label: "Review candidate", url: `${baseUrl()}/admin/candidates/${c.id}` },
     });
   }
@@ -121,6 +121,8 @@ export async function updateCandidate(id: string, patch: Partial<Pick<Candidate,
 }
 
 export async function deleteCandidate(id: string) {
+  const c = await db.get<Candidate>("candidates", id);
+  if (c?.app.cv) await db.delFile(c.app.cv.id);
   await db.del("candidates", id);
 }
 

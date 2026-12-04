@@ -4,7 +4,7 @@ import { Score, StatusBadge, lkr } from "@/components/ui";
 import { getCandidate, STATUSES } from "@/lib/candidates";
 import { emailsFor } from "@/lib/email";
 import { getRole } from "@/lib/roles";
-import { TASK_ANSWERS, noticeLabel, type Question } from "@/lib/roles/types";
+import { TASK_ANSWERS, ageFrom, noticeLabel, type Question } from "@/lib/roles/types";
 import { getSettings } from "@/lib/settings";
 import { fmtDateTime } from "@/lib/time";
 import { cancelInterviewAction, deleteAction, inviteAction, rejectAction, saveReviewAction } from "./actions";
@@ -16,6 +16,12 @@ function answerLabel(q: Question, v: string | string[] | undefined) {
   if (q.type === "yesno") return v === "yes" ? "Yes" : "No";
   const list = Array.isArray(v) ? v : [v];
   return list.map((x) => q.options?.find((o) => o.value === x)?.label ?? x).join(", ");
+}
+
+function fmtMonth(m?: string) {
+  if (!m) return "—";
+  const [y, mo] = m.split("-").map(Number);
+  return new Date(Date.UTC(y, mo - 1, 1)).toLocaleDateString("en-GB", { month: "short", year: "numeric", timeZone: "UTC" });
 }
 
 const BAND_TEXT = { strong: "Strong fit", possible: "Possible fit", weak: "Weak fit" };
@@ -53,12 +59,34 @@ export default async function CandidatePage({ params }: { params: Promise<{ id: 
               <dt>Email</dt><dd><a href={`mailto:${a.email}`}>{a.email}</a></dd>
               <dt>Phone</dt><dd><a href={`tel:${a.phone.replace(/\s/g, "")}`}>{a.phone}</a> · <a href={`https://wa.me/${a.phone.replace(/\D/g, "").replace(/^0/, "94")}`} target="_blank" rel="noreferrer">WhatsApp</a></dd>
               <dt>Based in</dt><dd>{a.location}</dd>
+              {a.dob && <><dt>Date of birth</dt><dd>{new Date(a.dob + "T00:00:00Z").toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" })} · age {ageFrom(a.dob)}</dd></>}
+              {a.cv && <><dt>CV</dt><dd><a href={`/admin/cv/${a.cv.id}`} target="_blank" rel="noreferrer">{a.cv.name} ↗</a> <span className="tiny">({Math.max(1, Math.round(a.cv.size / 1024))} KB)</span></dd></>}
               {a.linkedin && <><dt>LinkedIn</dt><dd><a href={a.linkedin} target="_blank" rel="noreferrer">{a.linkedin}</a></dd></>}
-              {a.cvLink && <><dt>CV</dt><dd><a href={a.cvLink} target="_blank" rel="noreferrer">Open CV ↗</a></dd></>}
+              {a.cvLink && <><dt>CV link</dt><dd><a href={a.cvLink} target="_blank" rel="noreferrer">Open CV ↗</a></dd></>}
               <dt>Notice period</dt><dd>{noticeLabel(a.noticePeriod)}{a.earliestStart ? ` · earliest ${a.earliestStart}` : ""}</dd>
               <dt>Salary expectation</dt><dd>{lkr(a.salaryExpectation)} / month{a.salaryNegotiable ? " · negotiable" : ""}</dd>
             </dl>
           </div>
+
+          {a.work && (
+            <div className="card">
+              <h2>Work history</h2>
+              <dl className="kv">
+                <dt>{a.work.stillThere ? "Current workplace" : "Last workplace"}</dt><dd><b>{a.work.lastEmployer}</b></dd>
+                <dt>Job title</dt><dd>{a.work.lastJobTitle}</dd>
+                <dt>Period</dt><dd>{fmtMonth(a.work.lastFrom)} – {a.work.stillThere ? "present" : fmtMonth(a.work.lastTo)}</dd>
+                <dt>Salary there</dt>
+                <dd>
+                  {lkr(a.work.lastSalary)} / month
+                  {a.work.lastSalary > 0 && (
+                    <span className="tiny"> · asking {a.salaryExpectation >= a.work.lastSalary ? "+" : ""}{Math.round((a.salaryExpectation / a.work.lastSalary - 1) * 100)}%</span>
+                  )}
+                </dd>
+                {a.work.reasonForLeaving && <><dt>Reason for leaving</dt><dd>{a.work.reasonForLeaving}</dd></>}
+                {a.work.previousWorkplaces && <><dt>Previous workplaces</dt><dd style={{ whiteSpace: "pre-wrap" }}>{a.work.previousWorkplaces}</dd></>}
+              </dl>
+            </div>
+          )}
 
           <div className="card">
             <h2>Rating breakdown</h2>
@@ -90,7 +118,7 @@ export default async function CandidatePage({ params }: { params: Promise<{ id: 
           </div>
 
           <div className="card">
-            <h2>Qualifications & experience</h2>
+            <h2>Application answers</h2>
             {role.profileSections.map((s) => (
               <div key={s.title} style={{ marginBottom: 14 }}>
                 <h3 className="muted" style={{ fontSize: 13, textTransform: "uppercase", letterSpacing: ".05em" }}>{s.title}</h3>

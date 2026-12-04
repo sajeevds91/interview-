@@ -1,7 +1,8 @@
 import { revalidatePath } from "next/cache";
 import { requireAdmin } from "@/lib/auth";
 import { emailConfigured } from "@/lib/email";
-import { getSettings, saveSettings, type Settings } from "@/lib/settings";
+import { ROLES } from "@/lib/roles";
+import { budgetFor, getSettings, saveSettings, type Settings } from "@/lib/settings";
 
 const DAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 const num = (v: FormDataEntryValue | null, d = 0) => (Number.isFinite(Number(v)) && String(v ?? "") !== "" ? Number(v) : d);
@@ -22,8 +23,17 @@ async function save(formData: FormData) {
     dayEnd: time(formData.get("dayEnd"), cur.dayEnd),
     daysAhead: Math.min(60, Math.max(1, num(formData.get("daysAhead"), 10))),
     minNoticeHours: Math.min(168, Math.max(0, num(formData.get("minNoticeHours"), 24))),
-    salaryBudgetMin: Math.max(0, num(formData.get("salaryBudgetMin"))),
-    salaryBudgetMax: Math.max(0, num(formData.get("salaryBudgetMax"))),
+    salaryBudgetMin: cur.salaryBudgetMin,
+    salaryBudgetMax: cur.salaryBudgetMax,
+    roleBudgets: Object.fromEntries(
+      ROLES.map((r) => [
+        r.slug,
+        {
+          salaryBudgetMin: Math.max(0, num(formData.get(`budgetMin_${r.slug}`))),
+          salaryBudgetMax: Math.max(0, num(formData.get(`budgetMax_${r.slug}`))),
+        },
+      ]),
+    ),
     autoInviteThreshold: Math.min(100, Math.max(0, num(formData.get("autoInviteThreshold")))),
     inviteNote: String(formData.get("inviteNote") ?? "").slice(0, 1000),
     sendRejectionEmails: formData.get("sendRejectionEmails") === "on",
@@ -40,11 +50,19 @@ export default async function SettingsPage() {
 
       <div className="card stack">
         <h2>Rating</h2>
-        <p className="small muted" style={{ margin: 0 }}>Salary expectations are scored against this budget (LKR per month). Changing it re-rates every candidate.</p>
-        <div className="grid2">
-          <label className="field"><span className="lbl">Budget from</span><input type="number" name="salaryBudgetMin" defaultValue={s.salaryBudgetMin || ""} placeholder="e.g. 120000" /></label>
-          <label className="field"><span className="lbl">Budget up to</span><input type="number" name="salaryBudgetMax" defaultValue={s.salaryBudgetMax || ""} placeholder="e.g. 180000" /></label>
-        </div>
+        <p className="small muted" style={{ margin: 0 }}>Salary expectations are scored against each role&apos;s budget (LKR per month). Changing a budget re-rates that role&apos;s candidates.</p>
+        {ROLES.map((r) => {
+          const b = budgetFor(s, r.slug);
+          return (
+            <div key={r.slug}>
+              <div className="small" style={{ fontWeight: 600, marginBottom: 6 }}>{r.title}{!r.active && <span className="badge" style={{ marginLeft: 8 }}>Closed</span>}</div>
+              <div className="grid2">
+                <label className="field"><span className="lbl">Budget from</span><input type="number" name={`budgetMin_${r.slug}`} defaultValue={b.salaryBudgetMin || ""} /></label>
+                <label className="field"><span className="lbl">Budget up to</span><input type="number" name={`budgetMax_${r.slug}`} defaultValue={b.salaryBudgetMax || ""} /></label>
+              </div>
+            </div>
+          );
+        })}
         <label className="field">
           <span className="lbl">Auto-invite threshold</span>
           <span className="help">Automatically email an interview booking link when a new applicant scores at least this and has no red flags. Leave at 0 to choose everyone yourself.</span>

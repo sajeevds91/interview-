@@ -1,4 +1,4 @@
-import { NOTICE_OPTIONS, type Application, type Role, type TaskAnswer } from "./roles/types";
+import { NOTICE_OPTIONS, ageFrom, type Application, type Role, type TaskAnswer, type WorkHistory } from "./roles/types";
 
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const TASK_VALUES: TaskAnswer[] = ["experienced", "can_do", "cannot"];
@@ -16,6 +16,31 @@ export function validateApplication(role: Role, raw: any): { app?: Application; 
   if (!EMAIL.test(email)) errors.email = "Please enter a valid email address";
   if (phone.replace(/\D/g, "").length < 9) errors.phone = "Please enter a valid phone number";
   if (!location) errors.location = "Please tell us where you're based";
+
+  const dob = str(raw?.dob, 10);
+  const age = /^\d{4}-\d{2}-\d{2}$/.test(dob) ? ageFrom(dob) : undefined;
+  if (age === undefined) errors.dob = "Please enter your date of birth";
+  else if (age < 16 || age > 75) errors.dob = "Please check your date of birth";
+
+  const money = (v: unknown) => Math.round(Number(String(v ?? "").replace(/[^\d.]/g, "")));
+  const month = (v: unknown) => (/^\d{4}-\d{2}$/.test(str(v, 7)) ? str(v, 7) : undefined);
+  const w = raw?.work ?? {};
+  const work: WorkHistory = {
+    lastEmployer: str(w.lastEmployer, 150),
+    lastJobTitle: str(w.lastJobTitle, 120),
+    lastFrom: month(w.lastFrom),
+    lastTo: month(w.lastTo),
+    stillThere: w.stillThere === true || w.stillThere === "yes",
+    lastSalary: money(w.lastSalary),
+    previousWorkplaces: str(w.previousWorkplaces, 1500) || undefined,
+    reasonForLeaving: str(w.reasonForLeaving, 300) || undefined,
+  };
+  if (work.stillThere) work.lastTo = undefined;
+  if (work.lastEmployer.length < 2) errors["work.lastEmployer"] = "Please enter your current or last workplace";
+  if (work.lastJobTitle.length < 2) errors["work.lastJobTitle"] = "Please enter your job title there";
+  if (!work.lastFrom) errors["work.lastFrom"] = "Please enter when you started";
+  if (!work.stillThere && !work.lastTo) errors["work.lastTo"] = "Please enter when you left, or tick that you still work there";
+  if (!work.lastSalary || work.lastSalary < 1000) errors["work.lastSalary"] = "Please enter the monthly salary you receive(d) there, in LKR";
 
   const noticePeriod = str(raw?.noticePeriod, 20);
   if (!NOTICE_OPTIONS.some((o) => o.value === noticePeriod)) errors.noticePeriod = "Please choose your notice period";
@@ -62,6 +87,8 @@ export function validateApplication(role: Role, raw: any): { app?: Application; 
       email,
       phone,
       location,
+      dob,
+      work,
       linkedin: str(raw?.linkedin, 300) || undefined,
       cvLink: str(raw?.cvLink, 500) || undefined,
       noticePeriod,

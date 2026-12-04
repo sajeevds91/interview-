@@ -13,7 +13,12 @@ interface Store {
   list<T extends Doc>(col: string): Promise<T[]>;
   put(col: string, id: string, data: Doc): Promise<void>;
   del(col: string, id: string): Promise<void>;
+  putFile(id: string, meta: FileMeta, data: Buffer): Promise<void>;
+  getFile(id: string): Promise<{ meta: FileMeta; data: Buffer } | null>;
+  delFile(id: string): Promise<void>;
 }
+
+export type FileMeta = { name: string; type: string; size: number };
 
 class FileStore implements Store {
   private file = path.join(process.cwd(), "data", "db.json");
@@ -58,6 +63,28 @@ class FileStore implements Store {
     delete db[col]?.[id];
     await this.save();
   }
+  private filePath(id: string) {
+    if (!/^[\w-]+$/.test(id)) throw new Error("bad file id");
+    return path.join(process.cwd(), "data", "files", id);
+  }
+  async putFile(id: string, meta: FileMeta, data: Buffer) {
+    await fs.mkdir(path.dirname(this.filePath(id)), { recursive: true });
+    await fs.writeFile(this.filePath(id), data);
+    await this.put("files", id, meta);
+  }
+  async getFile(id: string) {
+    const meta = await this.get<FileMeta>("files", id);
+    if (!meta) return null;
+    try {
+      return { meta, data: await fs.readFile(this.filePath(id)) };
+    } catch {
+      return null;
+    }
+  }
+  async delFile(id: string) {
+    await fs.rm(this.filePath(id), { force: true });
+    await this.del("files", id);
+  }
 }
 
 class PgStore implements Store {
@@ -79,6 +106,14 @@ class PgStore implements Store {
           data jsonb not null,
           updated_at timestamptz not null default now(),
           primary key (collection, id)
+        )`);
+        await this.pool.query(`create table if not exists files (
+          id text primary key,
+          name text not null,
+          type text not null,
+          size integer not null,
+          data bytea not null,
+          created_at timestamptz not null default now()
         )`);
       })();
     }
@@ -105,6 +140,20 @@ class PgStore implements Store {
   async del(col: string, id: string) {
     await this.init();
     await this.pool.query("delete from records where collection=$1 and id=$2", [col, id]);
+  }
+  async putFile(id: string, meta: FileMeta, data: Buffer) {
+    await this.init();
+    await this.pool.query("insert into files (id, name, type, size, data) values ($1,$2,$3,$4,$5)", [id, meta.name, meta.type, meta.size, data]);
+  }
+  async getFile(id: string) {
+    await this.init();
+    const r = await this.pool.query("select name, type, size, data from files where id=$1", [id]);
+    const row = r.rows[0];
+    return row ? { meta: { name: row.name, type: row.type, size: row.size }, data: row.data as Buffer } : null;
+  }
+  async delFile(id: string) {
+    await this.init();
+    await this.pool.query("delete from files where id=$1", [id]);
   }
 }
 

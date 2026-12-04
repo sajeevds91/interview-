@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { TASK_ANSWERS, type Option, type Question, type Role, type TaskAnswer } from "@/lib/roles/types";
+import { CV_ACCEPT, CV_MAX_BYTES } from "@/lib/files";
 import { submitApplication } from "./actions";
 
 type ClientRole = Omit<Role, "score">;
@@ -11,8 +12,18 @@ type Form = {
   email: string;
   phone: string;
   location: string;
+  dob: string;
   linkedin: string;
-  cvLink: string;
+  work: {
+    lastEmployer: string;
+    lastJobTitle: string;
+    lastFrom: string;
+    lastTo: string;
+    stillThere: boolean;
+    lastSalary: string;
+    previousWorkplaces: string;
+    reasonForLeaving: string;
+  };
   noticePeriod: string;
   earliestStart: string;
   salaryExpectation: string;
@@ -27,8 +38,9 @@ const EMPTY: Form = {
   email: "",
   phone: "",
   location: "",
+  dob: "",
   linkedin: "",
-  cvLink: "",
+  work: { lastEmployer: "", lastJobTitle: "", lastFrom: "", lastTo: "", stillThere: false, lastSalary: "", previousWorkplaces: "", reasonForLeaving: "" },
   noticePeriod: "",
   earliestStart: "",
   salaryExpectation: "",
@@ -45,19 +57,24 @@ export function ApplicationForm({ role, noticeOptions }: { role: ClientRole; not
   const [step, setStep] = useState(0);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [pending, start] = useTransition();
+  const [cv, setCv] = useState<File | null>(null);
 
   const steps = useMemo(
-    () => ["About you", ...role.profileSections.map((s) => s.title), "The work at Divide", "Availability & salary"],
+    () => ["About you", "Work history", ...role.profileSections.map((s) => s.title), "The work at Divide", "Availability & salary"],
     [role],
   );
-  const taskStep = 1 + role.profileSections.length;
+  const P0 = 2; // first profile-section step
+  const taskStep = P0 + role.profileSections.length;
   const lastStep = steps.length - 1;
 
   // Restore / persist an unsent draft in this browser only.
   useEffect(() => {
     try {
       const d = localStorage.getItem(draftKey);
-      if (d) setF({ ...EMPTY, ...JSON.parse(d) });
+      if (d) {
+        const saved = JSON.parse(d);
+        setF({ ...EMPTY, ...saved, work: { ...EMPTY.work, ...(saved.work ?? {}) } });
+      }
     } catch {}
   }, [draftKey]);
   useEffect(() => {
@@ -66,9 +83,32 @@ export function ApplicationForm({ role, noticeOptions }: { role: ClientRole; not
     } catch {}
   }, [f, draftKey]);
 
-  const set = (k: keyof Form, v: any) => setF((p) => ({ ...p, [k]: v }));
-  const setP = (k: string, v: string | string[]) => setF((p) => ({ ...p, profile: { ...p.profile, [k]: v } }));
+  // Editing a field clears its error message.
+  const clearErr = (...keys: string[]) =>
+    setErrors((e) => (keys.some((k) => e[k]) ? Object.fromEntries(Object.entries(e).filter(([k]) => !keys.includes(k))) : e));
+  const set = (k: keyof Form, v: any) => { setF((p) => ({ ...p, [k]: v })); clearErr(k); };
+  const setP = (k: string, v: string | string[]) => { setF((p) => ({ ...p, profile: { ...p.profile, [k]: v } })); clearErr(`profile.${k}`); };
   const setT = (k: string, v: TaskAnswer) => setF((p) => ({ ...p, tasks: { ...p.tasks, [k]: v } }));
+  const setW = (k: keyof Form["work"], v: string | boolean) => {
+    setF((p) => ({ ...p, work: { ...p.work, [k]: v } }));
+    clearErr(`work.${k}`, ...(k === "stillThere" ? ["work.lastTo"] : []));
+  };
+  const maxDob = new Date(Date.now() - 16 * 365.25 * 86400000).toISOString().slice(0, 10);
+
+  function pickCv(file: File | null) {
+    setErrors((e) => ({ ...e, cv: "" }));
+    if (!file) return setCv(null);
+    const ext = file.name.toLowerCase().split(".").pop() ?? "";
+    if (!CV_ACCEPT.split(",").includes("." + ext)) {
+      setCv(null);
+      return setErrors((e) => ({ ...e, cv: "Please upload a PDF, Word document or photo (JPG / PNG)" }));
+    }
+    if (file.size > CV_MAX_BYTES) {
+      setCv(null);
+      return setErrors((e) => ({ ...e, cv: "Your CV must be smaller than 5 MB" }));
+    }
+    setCv(file);
+  }
 
   function validateStep(s: number): Record<string, string> {
     const e: Record<string, string> = {};
@@ -77,8 +117,18 @@ export function ApplicationForm({ role, noticeOptions }: { role: ClientRole; not
       if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(f.email.trim())) e.email = "Please enter a valid email address";
       if (f.phone.replace(/\D/g, "").length < 9) e.phone = "Please enter a valid phone number";
       if (!f.location.trim()) e.location = "Please tell us where you're based";
-    } else if (s >= 1 && s < taskStep) {
-      for (const q of role.profileSections[s - 1].questions) {
+      if (!f.dob) e.dob = "Please enter your date of birth";
+      else if (f.dob > maxDob || f.dob < "1950-01-01") e.dob = "Please check your date of birth";
+      if (!cv) e.cv = "Please upload your CV";
+    } else if (s === 1) {
+      const w = f.work;
+      if (w.lastEmployer.trim().length < 2) e["work.lastEmployer"] = "Please enter your current or last workplace";
+      if (w.lastJobTitle.trim().length < 2) e["work.lastJobTitle"] = "Please enter your job title there";
+      if (!w.lastFrom) e["work.lastFrom"] = "Please enter when you started";
+      if (!w.stillThere && !w.lastTo) e["work.lastTo"] = "Please enter when you left, or tick that you still work there";
+      if (Number(w.lastSalary.replace(/[^\d.]/g, "")) < 1000) e["work.lastSalary"] = "Please enter the monthly salary in LKR";
+    } else if (s >= P0 && s < taskStep) {
+      for (const q of role.profileSections[s - P0].questions) {
         if (!q.required) continue;
         const v = f.profile[q.id];
         const empty = Array.isArray(v) ? v.length === 0 : !v || String(v).trim().length < (q.type === "textarea" ? 3 : 1);
@@ -97,8 +147,9 @@ export function ApplicationForm({ role, noticeOptions }: { role: ClientRole; not
     if (key.startsWith("tasks.")) return taskStep;
     if (key.startsWith("profile.")) {
       const id = key.slice(8);
-      return 1 + role.profileSections.findIndex((s) => s.questions.some((q) => q.id === id));
+      return P0 + role.profileSections.findIndex((s) => s.questions.some((q) => q.id === id));
     }
+    if (key.startsWith("work.")) return 1;
     return ["noticePeriod", "salaryExpectation"].includes(key) ? lastStep : 0;
   }
 
@@ -118,7 +169,19 @@ export function ApplicationForm({ role, noticeOptions }: { role: ClientRole; not
     setErrors(e);
     if (Object.keys(e).length) return;
     start(async () => {
-      const res = await submitApplication(role.slug, f);
+      if (!cv) {
+        setErrors({ cv: "Please upload your CV" });
+        return setStep(0);
+      }
+      const fd = new FormData();
+      fd.set("payload", JSON.stringify(f));
+      fd.set("cv", cv);
+      let res: Awaited<ReturnType<typeof submitApplication>>;
+      try {
+        res = await submitApplication(role.slug, fd);
+      } catch {
+        res = { ok: false, errors: { form: "Upload failed. Please check your connection, or try a smaller CV file." } };
+      }
       if (res.ok) {
         try {
           localStorage.removeItem(draftKey);
@@ -126,7 +189,7 @@ export function ApplicationForm({ role, noticeOptions }: { role: ClientRole; not
         router.push(`/apply/${role.slug}/thanks`);
       } else {
         setErrors(res.errors);
-        const first = Object.keys(res.errors).find((k) => k !== "form");
+        const first = Object.keys(res.errors).find((k) => k !== "form" && res.errors[k as keyof typeof res.errors]);
         if (first) setStep(stepOfError(first));
       }
     });
@@ -150,19 +213,71 @@ export function ApplicationForm({ role, noticeOptions }: { role: ClientRole; not
             <Text label="Email" k="email" type="email" f={f} set={set} errors={errors} autoComplete="email" />
             <Text label="Phone number" k="phone" type="tel" f={f} set={set} errors={errors} autoComplete="tel" placeholder="07X XXX XXXX" />
           </div>
-          <Text label="Where are you based?" k="location" f={f} set={set} errors={errors} placeholder="e.g. Nugegoda, Colombo" />
           <div className="grid2">
-            <Text label="LinkedIn (optional)" k="linkedin" type="url" f={f} set={set} errors={errors} />
-            <Text label="Link to your CV (optional)" k="cvLink" type="url" f={f} set={set} errors={errors} help="Google Drive / Dropbox link" />
+            <Text label="Where are you based?" k="location" f={f} set={set} errors={errors} placeholder="e.g. Nugegoda, Colombo" />
+            <label className={`field ${errors.dob ? "has-err" : ""}`}>
+              <span className="lbl">Date of birth</span>
+              <input type="date" value={f.dob} max={maxDob} min="1950-01-01" onChange={(e) => set("dob", e.target.value)} autoComplete="bday" />
+              {errors.dob && <div className="err">{errors.dob}</div>}
+            </label>
           </div>
+          <div className={`field ${errors.cv ? "has-err" : ""}`}>
+            <span className="lbl" style={{ fontWeight: 600, display: "block", marginBottom: 6 }}>Upload your CV</span>
+            <span className="help">PDF, Word or a clear photo (JPG / PNG), up to 5 MB.</span>
+            <label className={`upload ${cv ? "has-file" : ""}`}>
+              <input type="file" accept={CV_ACCEPT} onChange={(e) => pickCv(e.target.files?.[0] ?? null)} />
+              {cv ? (
+                <span><b>{cv.name}</b> <span className="tiny">· {cv.size < 1024 * 1024 ? `${Math.max(1, Math.round(cv.size / 1024))} KB` : `${(cv.size / 1024 / 1024).toFixed(1)} MB`} · tap to change</span></span>
+              ) : (
+                <span>Choose file…</span>
+              )}
+            </label>
+            {errors.cv && <div className="err">{errors.cv}</div>}
+          </div>
+          <Text label="LinkedIn (optional)" k="linkedin" type="url" f={f} set={set} errors={errors} />
           <div className="hp" aria-hidden>
             <input tabIndex={-1} autoComplete="off" value={f.website} onChange={(e) => set("website", e.target.value)} />
           </div>
         </div>
       )}
 
-      {step >= 1 && step < taskStep && (() => {
-        const section = role.profileSections[step - 1];
+      {step === 1 && (
+        <div className="stack">
+          <div>
+            <h2>Work history</h2>
+            <p className="muted small">Your current job, or your most recent one.</p>
+          </div>
+          <div className="grid2">
+            <WText label="Workplace (company name)" k="lastEmployer" f={f} setW={setW} errors={errors} placeholder="e.g. ABC Supermarkets (Pvt) Ltd" />
+            <WText label="Your job title there" k="lastJobTitle" f={f} setW={setW} errors={errors} placeholder="e.g. Accounts Assistant" />
+            <WText label="Started" k="lastFrom" type="month" f={f} setW={setW} errors={errors} />
+            <div>
+              {!f.work.stillThere && <WText label="Left" k="lastTo" type="month" f={f} setW={setW} errors={errors} />}
+              <label className="row small" style={{ marginTop: f.work.stillThere ? 30 : 8, gap: 6 }}>
+                <input type="checkbox" checked={f.work.stillThere} onChange={(e) => setW("stillThere", e.target.checked)} /> I still work here
+              </label>
+            </div>
+          </div>
+          <WText
+            label={f.work.stillThere ? "Monthly salary you receive there (LKR, gross)" : "Monthly salary you received there (LKR, gross)"}
+            k="lastSalary"
+            f={f}
+            setW={setW}
+            errors={errors}
+            placeholder="e.g. 32,000"
+            inputMode="numeric"
+          />
+          <WText label={f.work.stillThere ? "Why do you want to leave? (optional)" : "Why did you leave? (optional)"} k="reasonForLeaving" f={f} setW={setW} errors={errors} />
+          <label className="field">
+            <span className="lbl">Other previous workplaces (optional)</span>
+            <span className="help">One per line: company, job title, years — e.g. &ldquo;XYZ Traders, Data Entry Clerk, 2021–2023&rdquo;</span>
+            <textarea value={f.work.previousWorkplaces} maxLength={1500} onChange={(e) => setW("previousWorkplaces", e.target.value)} />
+          </label>
+        </div>
+      )}
+
+      {step >= P0 && step < taskStep && (() => {
+        const section = role.profileSections[step - P0];
         return (
           <div className="stack">
             <div>
@@ -222,7 +337,7 @@ export function ApplicationForm({ role, noticeOptions }: { role: ClientRole; not
             <Text label="Earliest start date (optional)" k="earliestStart" type="date" f={f} set={set} errors={errors} />
           )}
           <div className="grid2">
-            <Text label="Expected monthly salary (LKR, gross)" k="salaryExpectation" f={f} set={set} errors={errors} placeholder="e.g. 85,000" inputMode="numeric" />
+            <Text label="Expected monthly salary (LKR, gross)" k="salaryExpectation" f={f} set={set} errors={errors} placeholder={`e.g. ${role.salaryPlaceholder}`} inputMode="numeric" />
             <div className="field">
               <span className="lbl" style={{ fontWeight: 600, display: "block", marginBottom: 6 }}>Is this negotiable?</span>
               <Pills options={[{ value: "yes", label: "Yes" }, { value: "no", label: "No" }]} value={f.salaryNegotiable} onChange={(v) => set("salaryNegotiable", v)} />
@@ -270,6 +385,32 @@ function Text(props: {
         onChange={(e) => props.set(props.k, e.target.value)}
         placeholder={props.placeholder}
         autoComplete={props.autoComplete}
+        inputMode={props.inputMode}
+      />
+      {err && <div className="err">{err}</div>}
+    </label>
+  );
+}
+
+function WText(props: {
+  label: string;
+  k: keyof Form["work"];
+  f: Form;
+  setW: (k: keyof Form["work"], v: string) => void;
+  errors: Record<string, string>;
+  type?: string;
+  placeholder?: string;
+  inputMode?: "numeric";
+}) {
+  const err = props.errors[`work.${props.k}`];
+  return (
+    <label className={`field ${err ? "has-err" : ""}`}>
+      <span className="lbl">{props.label}</span>
+      <input
+        type={props.type ?? "text"}
+        value={props.f.work[props.k] as string}
+        onChange={(e) => props.setW(props.k, e.target.value)}
+        placeholder={props.placeholder}
         inputMode={props.inputMode}
       />
       {err && <div className="err">{err}</div>}

@@ -4,12 +4,16 @@ Candidates apply online, get an automatic score against what Divide needs, and t
 
 ## How it works
 
-**For candidates** (`/apply/accountant`), the form has five short steps:
-1. **About you**: name, email, phone, where they're based, plus optional LinkedIn and CV link.
-2. **Qualifications & experience**: short multiple-choice questions.
-3. **How you like to work**: role preference, languages, outlet visits, nice-to-haves, and one short question on reconciling a balance sheet account.
-4. **The work at Divide**: every daily, weekly, monthly and technical task, each marked *Done it*, *Can do* or *Can't*.
+**Open roles:** Data Entry Operator (`/apply/data-entry`). The Accountant role is closed: its form shows a "no longer accepting applications" page, and its candidates stay in the dashboard. To reopen it, set `active: true` in `lib/roles/accountant.ts`.
+
+**For candidates**, every form has these steps:
+1. **About you**: name, email, phone, where they're based, date of birth and a **required CV upload** (PDF, Word, JPG or PNG, up to 5 MB).
+2. **Work history**: current or last workplace, job title, dates, the monthly salary received there, reason for leaving and other previous workplaces.
+3. **Role questions**: short multiple-choice questions plus one short written answer.
+4. **The work at Divide**: every task for the role, each marked *Done it*, *Can do* or *Can't*.
 5. **Availability & salary**: notice period (or immediate start) and expected monthly salary.
+
+CVs are stored in the database and can only be opened by a signed-in admin, from the candidate's page.
 
 **For you** (`/admin`):
 - Every candidate is scored out of 100 and sorted by fit: **Strong** (75+), **Possible** (60–74) or **Weak**.
@@ -19,7 +23,23 @@ Candidates apply online, get an automatic score against what Divide needs, and t
 - **Optional auto-invite**: new applicants who score above a threshold you set and have no red flags get the booking link straight away.
 - You can send rejection emails and cancel or rebook interviews.
 
-### Scoring (accountant role)
+### Scoring: Data Entry Operator
+| Area | Points |
+|---|---|
+| Divide task checklist (data entry and reconciliation; core tasks weighted ×3) | 35 |
+| Data entry / accounts experience | 15 |
+| Education (AAT, degree/HND, A/L Commerce…) | 10 |
+| Excel / Google Sheets | 8 |
+| Typing speed | 7 |
+| Industry (F&B best) | 5 |
+| Software used | 5 |
+| Sinhala, English, outlet visits | 5 |
+| Availability | 5 |
+| Salary vs the role's budget (Settings) | 5 |
+
+Red flags: no experience, only basic Excel, typing under 30 wpm, can't do 3 or more core tasks, unwilling to visit outlets, no Sinhala, basic English, several moves under a year, salary well above budget, or asking more than 60% above last salary.
+
+### Scoring: Accountant (closed)
 | Area | Points |
 |---|---|
 | Divide task checklist (core tasks weighted ×3, *Can do* = half credit) | 30 |

@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { notFound } from "next/navigation";
 import { PublicHeader } from "@/components/PublicHeader";
 import { getRole } from "@/lib/roles";
@@ -7,6 +8,20 @@ import { ApplicationForm } from "./ApplicationForm";
 export default async function ApplyPage({ params }: { params: Promise<{ role: string }> }) {
   const role = getRole((await params).role);
   if (!role) notFound();
+  if (!role.active) {
+    return (
+      <>
+        <PublicHeader />
+        <main className="wrap narrow">
+          <div className="card">
+            <h1>{role.title}</h1>
+            <p>This role is no longer accepting applications. Thank you for your interest.</p>
+            <Link className="btn" href="/">See open roles</Link>
+          </div>
+        </main>
+      </>
+    );
+  }
   const { score, ...clientRole } = role; // functions can't be sent to the browser
   return (
     <>

@@ -346,6 +346,9 @@ function score(app: Application, settings: ScoreSettings): ScoreResult {
 export const accountant: Role = {
   slug: "accountant",
   title: "Accountant",
+  active: false,
+  headlineQuestion: "qualification",
+  salaryPlaceholder: "85,000",
   team: "Finance",
   location: "Colombo, Sri Lanka · on-site with outlet visits",
   summary:

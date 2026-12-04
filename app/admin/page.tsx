@@ -2,7 +2,7 @@ import Link from "next/link";
 import { Score, Stars, StatusBadge, lkr } from "@/components/ui";
 import { listCandidates, STATUSES } from "@/lib/candidates";
 import { emailConfigured } from "@/lib/email";
-import { ROLES, getRole } from "@/lib/roles";
+import { OPEN_ROLES, ROLES, getRole } from "@/lib/roles";
 import { noticeLabel } from "@/lib/roles/types";
 import { fmtDateTime } from "@/lib/time";
 
@@ -42,7 +42,7 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
       <div className="row" style={{ marginBottom: 16 }}>
         <h1 style={{ margin: 0 }}>Candidates</h1>
         <span className="spacer" />
-        {ROLES.map((r) => (
+        {OPEN_ROLES.map((r) => (
           <Link key={r.slug} className="btn sm" href={`/apply/${r.slug}`} target="_blank">Open {r.title} form ↗</Link>
         ))}
       </div>
@@ -123,7 +123,8 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
               )}
               {list.map((c) => {
                 const role = getRole(c.role);
-                const qual = role?.profileSections[0].questions.find((q) => q.id === "qualification")?.options?.find((o) => o.value === c.app.profile.qualification)?.label;
+                const hq = role?.profileSections.flatMap((s) => s.questions).find((q) => q.id === role.headlineQuestion);
+                const qual = hq?.options?.find((o) => o.value === c.app.profile[hq.id])?.label;
                 return (
                   <tr key={c.id}>
                     <td><Score s={c.score} /></td>
@@ -131,14 +132,14 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
                       <Link className="name" href={`/admin/candidates/${c.id}`}>{c.app.name}</Link>
                       <div className="tiny">{c.app.location}{ROLES.length > 1 ? ` · ${role?.title}` : ""}</div>
                     </td>
-                    <td className="small">{qual ?? "—"}</td>
+                    <td className="small">{qual ?? "—"}{c.app.work ? <div className="tiny">{c.app.work.lastEmployer}</div> : null}</td>
                     <td>
                       {c.score.flags.length ? (
                         <span className="badge bad" title={c.score.flags.join("\n")}>{c.score.flags.length} flag{c.score.flags.length > 1 ? "s" : ""}</span>
                       ) : <span className="badge good">None</span>}
                     </td>
                     <td className="small">{noticeLabel(c.app.noticePeriod).replace("Can start ", "")}</td>
-                    <td className="small num">{lkr(c.app.salaryExpectation)}</td>
+                    <td className="small num">{lkr(c.app.salaryExpectation)}{c.app.work?.lastSalary ? <div className="tiny">last {lkr(c.app.work.lastSalary)}</div> : null}</td>
                     <td><Stars n={c.manualRating} /></td>
                     <td><StatusBadge status={c.status} /></td>
                     <td className="tiny num">{c.createdAt.slice(0, 10)}</td>

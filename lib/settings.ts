@@ -1,5 +1,6 @@
 import "server-only";
 import { db } from "./db";
+import type { RoleBudget } from "./roles/types";
 
 export type Settings = {
   companyName: string;
@@ -14,8 +15,11 @@ export type Settings = {
   dayEnd: string; // "16:00"
   daysAhead: number;
   minNoticeHours: number;
+  /** Legacy single budget (used by the accountant role before per-role budgets existed). */
   salaryBudgetMin: number;
   salaryBudgetMax: number;
+  /** Salary budget per role slug, LKR per month. */
+  roleBudgets: Record<string, RoleBudget>;
   /** Auto-send an interview booking link when score >= this and there are no red flags. 0 = off */
   autoInviteThreshold: number;
   inviteNote: string;
@@ -35,6 +39,7 @@ export const DEFAULT_SETTINGS: Settings = {
   minNoticeHours: 24,
   salaryBudgetMin: 0,
   salaryBudgetMax: 0,
+  roleBudgets: { "data-entry": { salaryBudgetMin: 30000, salaryBudgetMax: 45000 } },
   autoInviteThreshold: 0,
   inviteNote: "",
   sendRejectionEmails: true,
@@ -42,7 +47,14 @@ export const DEFAULT_SETTINGS: Settings = {
 
 export async function getSettings(): Promise<Settings> {
   const s = await db.get<Settings>("settings", "main");
-  return { ...DEFAULT_SETTINGS, ...(s ?? {}) };
+  return { ...DEFAULT_SETTINGS, ...(s ?? {}), roleBudgets: { ...DEFAULT_SETTINGS.roleBudgets, ...(s?.roleBudgets ?? {}) } };
+}
+
+export function budgetFor(s: Settings, roleSlug: string): RoleBudget {
+  return (
+    s.roleBudgets[roleSlug] ??
+    (roleSlug === "accountant" ? { salaryBudgetMin: s.salaryBudgetMin, salaryBudgetMax: s.salaryBudgetMax } : { salaryBudgetMin: 0, salaryBudgetMax: 0 })
+  );
 }
 
 export async function saveSettings(s: Settings) {
