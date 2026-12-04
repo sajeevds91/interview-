@@ -132,7 +132,7 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
                       <Link className="name" href={`/admin/candidates/${c.id}`}>{c.app.name}</Link>
                       <div className="tiny">{c.app.location}{ROLES.length > 1 ? ` · ${role?.title}` : ""}</div>
                     </td>
-                    <td className="small">{qual ?? "—"}{c.app.work ? <div className="tiny">{c.app.work.lastEmployer}</div> : null}</td>
+                    <td className="small">{qual ?? "—"}{c.app.work ? <div className="tiny">{c.app.work.firstJob ? "First job" : c.app.work.lastEmployer}</div> : null}</td>
                     <td>
                       {c.score.flags.length ? (
                         <span className="badge bad" title={c.score.flags.join("\n")}>{c.score.flags.length} flag{c.score.flags.length > 1 ? "s" : ""}</span>

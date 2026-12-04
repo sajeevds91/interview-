@@ -2,7 +2,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { PublicHeader } from "@/components/PublicHeader";
 import { getRole } from "@/lib/roles";
-import { NOTICE_OPTIONS } from "@/lib/roles/types";
+import { NOTICE_OPTIONS, stripAnswers } from "@/lib/roles/types";
 import { ApplicationForm } from "./ApplicationForm";
 
 export default async function ApplyPage({ params }: { params: Promise<{ role: string }> }) {
@@ -22,7 +22,8 @@ export default async function ApplyPage({ params }: { params: Promise<{ role: st
       </>
     );
   }
-  const { score, ...clientRole } = role; // functions can't be sent to the browser
+  const { score, ...rest } = role; // functions can't be sent to the browser
+  const clientRole = stripAnswers(rest); // never send quiz answers to the browser
   return (
     <>
       <PublicHeader />

@@ -8,6 +8,8 @@ import {
   deleteCandidate,
   inviteToInterview,
   rejectCandidate,
+  saveOnboarding,
+  sendWelcome,
   STATUSES,
   updateCandidate,
   type Status,
@@ -53,4 +55,27 @@ export async function deleteAction(id: string) {
   await requireAdmin();
   await deleteCandidate(id);
   redirect("/admin");
+}
+
+export async function saveOnboardingAction(id: string, formData: FormData) {
+  await requireAdmin();
+  const date = String(formData.get("startDate") ?? "");
+  const time = String(formData.get("startTime") ?? "");
+  await saveOnboarding(
+    id,
+    {
+      startDate: /^\d{4}-\d{2}-\d{2}$/.test(date) ? date : undefined,
+      startTime: /^\d{2}:\d{2}$/.test(time) ? time : undefined,
+      store: String(formData.get("store") ?? "").slice(0, 60) || undefined,
+      done: formData.getAll("done").map(String).slice(0, 50),
+    },
+    "Onboarding updated",
+  );
+  revalidatePath(path(id));
+}
+
+export async function sendWelcomeAction(id: string) {
+  await requireAdmin();
+  await sendWelcome(id);
+  revalidatePath(path(id));
 }

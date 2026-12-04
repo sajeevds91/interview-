@@ -42,7 +42,34 @@ export type Candidate = {
   invitedAt?: string;
   interview?: { start: string; end: string; meetingUrl: string; bookedAt: string; sequence: number };
   duplicateOf?: string;
+  onboarding?: Onboarding;
   history: { at: string; text: string }[];
+};
+
+/** Details a new starter fills in from their welcome link. Personal data: admin-only. */
+export type NewStarter = {
+  nic: string;
+  address: string;
+  emergencyName: string;
+  emergencyRelation: string;
+  emergencyPhone: string;
+  bankName: string;
+  bankBranch: string;
+  accountName: string;
+  accountNumber: string;
+  tshirt: string;
+  health?: string;
+};
+
+export type Onboarding = {
+  token: string;
+  startDate?: string; // YYYY-MM-DD
+  startTime?: string; // HH:MM
+  store?: string;
+  sentAt?: string;
+  done: string[];
+  details?: NewStarter;
+  submittedAt?: string;
 };
 
 export type ScoredCandidate = Candidate & { score: ScoreResult };
@@ -141,7 +168,7 @@ export async function inviteToInterview(id: string, event = "Selected — interv
     candidateId: c.id,
     to: c.app.email,
     subject: `Interview invitation — ${role.title} at ${s.companyName}`,
-    text: `Hi ${firstName(c)},\n\nThank you for applying for the ${role.title} role. We'd like to invite you to a ${s.durationMinutes}-minute online interview with ${s.interviewerName}.${s.inviteNote ? `\n\n${s.inviteNote}` : ""}\n\nPlease choose a time that suits you using the link below. You'll get a calendar invite and the video link straight away.\n\nBest regards,\n${s.companyName}`,
+    text: `Hi ${firstName(c)},\n\nThank you for applying for the ${role.title} role. We'd like to invite you to a ${s.durationMinutes}-minute online interview with ${s.interviewerName}.${role.interviewNote ? ` ${role.interviewNote}` : ""}${s.inviteNote ? `\n\n${s.inviteNote}` : ""}\n\nPlease choose a time that suits you using the link below. You'll get a calendar invite and the video link straight away.\n\nBest regards,\n${s.companyName}`,
     cta: { label: "Choose an interview time", url: link },
   });
 }
@@ -271,4 +298,71 @@ export async function rejectCandidate(id: string, notify: boolean) {
       text: `Hi ${firstName(c)},\n\nThank you for your interest in the ${role.title} role and for taking the time to apply. After reviewing all applications, we've decided not to move forward with yours on this occasion.\n\nWe wish you every success.\n\nBest regards,\n${s.companyName}`,
     });
   }
+}
+
+/* ------------------------------------------------------------------ */
+/* Onboarding                                                          */
+/* ------------------------------------------------------------------ */
+
+export function fmtStart(o?: Onboarding) {
+  if (!o?.startDate) return "";
+  const d = new Date(o.startDate + "T00:00:00Z").toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long", timeZone: "UTC" });
+  if (!o.startTime) return d;
+  const [h, m] = o.startTime.split(":").map(Number);
+  return `${d} at ${((h + 11) % 12) + 1}:${String(m).padStart(2, "0")} ${h < 12 ? "am" : "pm"}`;
+}
+
+export async function saveOnboarding(id: string, patch: Partial<Pick<Onboarding, "startDate" | "startTime" | "store" | "done">>, event?: string) {
+  const c = await db.get<Candidate>("candidates", id);
+  if (!c) throw new Error("Candidate not found");
+  c.onboarding = { token: c.onboarding?.token ?? crypto.randomBytes(18).toString("base64url"), done: [], ...c.onboarding, ...patch };
+  await save(c, event);
+  return c;
+}
+
+/** Emails the new team member their welcome pack: start details, first week, what to bring, and a link to send us their details. */
+export async function sendWelcome(id: string) {
+  const c = await saveOnboarding(id, {});
+  const s = await getSettings();
+  const role = getRole(c.role)!;
+  const o = c.onboarding!;
+  const store = o.store || role.onboarding?.defaultStore || "";
+  o.store = store;
+  o.sentAt = new Date().toISOString();
+  if (c.status !== "hired") c.status = "hired";
+  await save(c, `Welcome pack sent${o.startDate ? ` — starts ${fmtStart(o)}` : ""}`);
+  const start = fmtStart(o);
+  const bring = role.onboarding?.whatToBring.map((b) => `• ${b}`).join("\n");
+  await sendEmail({
+    candidateId: c.id,
+    to: c.app.email,
+    subject: `Welcome to ${s.companyName}, ${firstName(c)}!`,
+    text: `Hi ${firstName(c)},\n\nWelcome to the ${s.companyName} team — we're really happy to have you as our new ${role.title}.\n\n${start ? `Your first day: ${start}${store ? `, at our ${store} store` : ""}.\n\n` : store ? `You'll start at our ${store} store. We'll confirm your first day shortly.\n\n` : ""}${bring ? `Please bring:\n${bring}\n\n` : ""}Your welcome page has your first-week plan, a refresher on Divide, and a short form for your NIC, bank and emergency contact details. Please fill it in before your first day so we can get your salary, EPF / ETF and roster set up.\n\nSee you soon,\n${s.companyName}`,
+    cta: { label: "Open your welcome page", url: `${baseUrl()}/welcome/${o.token}` },
+  });
+}
+
+export async function findByWelcomeToken(token: string) {
+  if (!token || token.length < 10) return null;
+  const all = await db.list<Candidate>("candidates");
+  return all.find((c) => c.onboarding?.token === token && c.status !== "rejected") ?? null;
+}
+
+export async function submitNewStarter(token: string, details: NewStarter) {
+  const c = await findByWelcomeToken(token);
+  if (!c?.onboarding) return false;
+  const first = !c.onboarding.submittedAt;
+  c.onboarding.details = details;
+  c.onboarding.submittedAt = new Date().toISOString();
+  await save(c, first ? "New starter details received" : "New starter details updated");
+  if (process.env.ADMIN_NOTIFY_EMAIL) {
+    await sendEmail({
+      candidateId: c.id,
+      to: process.env.ADMIN_NOTIFY_EMAIL,
+      subject: `New starter details ${first ? "received" : "updated"}: ${c.app.name}`,
+      text: `${c.app.name} has ${first ? "sent" : "updated"} their NIC, bank and emergency contact details. They're on the candidate page (not included in this email).`,
+      cta: { label: "Open candidate", url: `${baseUrl()}/admin/candidates/${c.id}` },
+    });
+  }
+  return true;
 }

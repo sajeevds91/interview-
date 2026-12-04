@@ -20,6 +20,7 @@ type Form = {
     lastFrom: string;
     lastTo: string;
     stillThere: boolean;
+    firstJob: boolean;
     lastSalary: string;
     previousWorkplaces: string;
     reasonForLeaving: string;
@@ -28,6 +29,7 @@ type Form = {
   earliestStart: string;
   salaryExpectation: string;
   salaryNegotiable: "yes" | "no" | "";
+  primerRead: boolean;
   website: string; // honeypot
   profile: Record<string, string | string[]>;
   tasks: Record<string, TaskAnswer>;
@@ -40,11 +42,12 @@ const EMPTY: Form = {
   location: "",
   dob: "",
   linkedin: "",
-  work: { lastEmployer: "", lastJobTitle: "", lastFrom: "", lastTo: "", stillThere: false, lastSalary: "", previousWorkplaces: "", reasonForLeaving: "" },
+  work: { lastEmployer: "", lastJobTitle: "", lastFrom: "", lastTo: "", stillThere: false, firstJob: false, lastSalary: "", previousWorkplaces: "", reasonForLeaving: "" },
   noticePeriod: "",
   earliestStart: "",
   salaryExpectation: "",
   salaryNegotiable: "",
+  primerRead: false,
   website: "",
   profile: {},
   tasks: {},
@@ -60,10 +63,18 @@ export function ApplicationForm({ role, noticeOptions }: { role: ClientRole; not
   const [cv, setCv] = useState<File | null>(null);
 
   const steps = useMemo(
-    () => ["About you", "Work history", ...role.profileSections.map((s) => s.title), "The work at Divide", "Availability & salary"],
+    () => [
+      "About you",
+      "Work history",
+      ...(role.primer ? [role.primer.title] : []),
+      ...role.profileSections.map((s) => s.title),
+      "The work at Divide",
+      "Availability & salary",
+    ],
     [role],
   );
-  const P0 = 2; // first profile-section step
+  const primerStep = role.primer ? 2 : -1;
+  const P0 = role.primer ? 3 : 2; // first profile-section step
   const taskStep = P0 + role.profileSections.length;
   const lastStep = steps.length - 1;
 
@@ -91,7 +102,7 @@ export function ApplicationForm({ role, noticeOptions }: { role: ClientRole; not
   const setT = (k: string, v: TaskAnswer) => setF((p) => ({ ...p, tasks: { ...p.tasks, [k]: v } }));
   const setW = (k: keyof Form["work"], v: string | boolean) => {
     setF((p) => ({ ...p, work: { ...p.work, [k]: v } }));
-    clearErr(`work.${k}`, ...(k === "stillThere" ? ["work.lastTo"] : []));
+    clearErr(`work.${k}`, ...(k === "stillThere" ? ["work.lastTo"] : []), ...(k === "firstJob" ? Object.keys(errors).filter((x) => x.startsWith("work.")) : []));
   };
   const maxDob = new Date(Date.now() - 16 * 365.25 * 86400000).toISOString().slice(0, 10);
 
@@ -119,20 +130,23 @@ export function ApplicationForm({ role, noticeOptions }: { role: ClientRole; not
       if (!f.location.trim()) e.location = "Please tell us where you're based";
       if (!f.dob) e.dob = "Please enter your date of birth";
       else if (f.dob > maxDob || f.dob < "1950-01-01") e.dob = "Please check your date of birth";
-      if (!cv) e.cv = "Please upload your CV";
+      if (role.cvRequired && !cv) e.cv = "Please upload your CV";
     } else if (s === 1) {
       const w = f.work;
+      if (role.allowFirstJob && w.firstJob) return e;
       if (w.lastEmployer.trim().length < 2) e["work.lastEmployer"] = "Please enter your current or last workplace";
       if (w.lastJobTitle.trim().length < 2) e["work.lastJobTitle"] = "Please enter your job title there";
       if (!w.lastFrom) e["work.lastFrom"] = "Please enter when you started";
       if (!w.stillThere && !w.lastTo) e["work.lastTo"] = "Please enter when you left, or tick that you still work there";
       if (Number(w.lastSalary.replace(/[^\d.]/g, "")) < 1000) e["work.lastSalary"] = "Please enter the monthly salary in LKR";
+    } else if (s === primerStep) {
+      if (!f.primerRead) e.primerRead = "Please read the guide and tick the box to continue";
     } else if (s >= P0 && s < taskStep) {
       for (const q of role.profileSections[s - P0].questions) {
         if (!q.required) continue;
         const v = f.profile[q.id];
         const empty = Array.isArray(v) ? v.length === 0 : !v || String(v).trim().length < (q.type === "textarea" ? 3 : 1);
-        if (empty) e[`profile.${q.id}`] = q.type === "multi" ? "Please choose at least one" : "Please answer this question";
+        if (empty) e[`profile.${q.id}`] = q.type === "multi" || q.type === "quizmulti" ? "Please choose at least one" : "Please answer this question";
       }
     } else if (s === taskStep) {
       for (const g of role.taskGroups) for (const t of g.tasks) if (!f.tasks[t.id]) e[`tasks.${t.id}`] = "Please pick one";
@@ -150,6 +164,7 @@ export function ApplicationForm({ role, noticeOptions }: { role: ClientRole; not
       return P0 + role.profileSections.findIndex((s) => s.questions.some((q) => q.id === id));
     }
     if (key.startsWith("work.")) return 1;
+    if (key === "primerRead") return primerStep;
     return ["noticePeriod", "salaryExpectation"].includes(key) ? lastStep : 0;
   }
 
@@ -169,13 +184,13 @@ export function ApplicationForm({ role, noticeOptions }: { role: ClientRole; not
     setErrors(e);
     if (Object.keys(e).length) return;
     start(async () => {
-      if (!cv) {
+      if (role.cvRequired && !cv) {
         setErrors({ cv: "Please upload your CV" });
         return setStep(0);
       }
       const fd = new FormData();
       fd.set("payload", JSON.stringify(f));
-      fd.set("cv", cv);
+      if (cv) fd.set("cv", cv);
       let res: Awaited<ReturnType<typeof submitApplication>>;
       try {
         res = await submitApplication(role.slug, fd);
@@ -222,7 +237,7 @@ export function ApplicationForm({ role, noticeOptions }: { role: ClientRole; not
             </label>
           </div>
           <div className={`field ${errors.cv ? "has-err" : ""}`}>
-            <span className="lbl" style={{ fontWeight: 600, display: "block", marginBottom: 6 }}>Upload your CV</span>
+            <span className="lbl" style={{ fontWeight: 600, display: "block", marginBottom: 6 }}>Upload your CV{role.cvRequired ? "" : " (optional)"}</span>
             <span className="help">PDF, Word or a clear photo (JPG / PNG), up to 5 MB.</span>
             <label className={`upload ${cv ? "has-file" : ""}`}>
               <input type="file" accept={CV_ACCEPT} onChange={(e) => pickCv(e.target.files?.[0] ?? null)} />
@@ -247,6 +262,12 @@ export function ApplicationForm({ role, noticeOptions }: { role: ClientRole; not
             <h2>Work history</h2>
             <p className="muted small">Your current job, or your most recent one.</p>
           </div>
+          {role.allowFirstJob && (
+            <label className="row small" style={{ gap: 6 }}>
+              <input type="checkbox" checked={f.work.firstJob} onChange={(e) => setW("firstJob", e.target.checked)} /> This would be my first job — that&apos;s fine, we&apos;ll train you
+            </label>
+          )}
+          {!(role.allowFirstJob && f.work.firstJob) && (<>
           <div className="grid2">
             <WText label="Workplace (company name)" k="lastEmployer" f={f} setW={setW} errors={errors} placeholder="e.g. ABC Supermarkets (Pvt) Ltd" />
             <WText label="Your job title there" k="lastJobTitle" f={f} setW={setW} errors={errors} placeholder="e.g. Accounts Assistant" />
@@ -273,6 +294,28 @@ export function ApplicationForm({ role, noticeOptions }: { role: ClientRole; not
             <span className="help">One per line: company, job title, years — e.g. &ldquo;XYZ Traders, Data Entry Clerk, 2021–2023&rdquo;</span>
             <textarea value={f.work.previousWorkplaces} maxLength={1500} onChange={(e) => setW("previousWorkplaces", e.target.value)} />
           </label>
+          </>)}
+        </div>
+      )}
+
+      {step === primerStep && role.primer && (
+        <div className="stack">
+          <div>
+            <h2>{role.primer.title}</h2>
+            {role.primer.intro && <p className="muted small">{role.primer.intro}</p>}
+          </div>
+          {role.primer.blocks.map((b) => (
+            <div key={b.heading} className="primer-block">
+              <h3>{b.heading}</h3>
+              {b.text && <p>{b.text}</p>}
+              {b.bullets && <ul>{b.bullets.map((x) => <li key={x}>{x}</li>)}</ul>}
+            </div>
+          ))}
+          <label className={`row confirm ${errors.primerRead ? "has-err" : ""}`} style={{ gap: 8, alignItems: "flex-start" }}>
+            <input type="checkbox" checked={f.primerRead} onChange={(e) => set("primerRead", e.target.checked)} style={{ marginTop: 3 }} />
+            <span>{role.primer.confirm}</span>
+          </label>
+          {errors.primerRead && <div className="err">{errors.primerRead}</div>}
         </div>
       )}
 
@@ -454,6 +497,8 @@ function QuestionField({ q, value, onChange, error }: { q: Question; value: any;
       ))}
       {q.type === "yesno" && <Pills options={[{ value: "yes", label: "Yes" }, { value: "no", label: "No" }]} value={value} onChange={onChange} />}
       {q.type === "multi" && <Pills multi options={q.options!} value={value} onChange={onChange} />}
+      {q.type === "quiz" && <Pills options={q.options!} value={value} onChange={onChange} />}
+      {q.type === "quizmulti" && <Pills multi options={q.options!} value={value} onChange={onChange} />}
       {q.type === "text" && <input type="text" value={value ?? ""} maxLength={q.maxLength} placeholder={q.placeholder} onChange={(e) => onChange(e.target.value)} />}
       {q.type === "textarea" && (
         <>

@@ -198,6 +198,8 @@ export const dataEntry: Role = {
   title: "Data Entry Operator",
   active: true,
   headlineQuestion: "education",
+  cvRequired: true,
+  allowFirstJob: false,
   salaryPlaceholder: "35,000",
   team: "Finance",
   location: "Colombo, Sri Lanka · on-site with outlet visits",

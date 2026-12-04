@@ -348,6 +348,8 @@ export const accountant: Role = {
   title: "Accountant",
   active: false,
   headlineQuestion: "qualification",
+  cvRequired: true,
+  allowFirstJob: false,
   salaryPlaceholder: "85,000",
   team: "Finance",
   location: "Colombo, Sri Lanka · on-site with outlet visits",

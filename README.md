@@ -39,6 +39,19 @@ CVs are stored in the database and can only be opened by a signed-in admin, from
 
 Red flags: no experience, only basic Excel, typing under 30 wpm, can't do 3 or more core tasks, unwilling to visit outlets, no Sinhala, basic English, several moves under a year, salary well above budget, or asking more than 60% above last salary.
 
+### Barista roles (Entry level `/apply/barista`, Senior `/apply/senior-barista`)
+
+- **Get to know Divide** step: values, coffees, matcha, prices, guest service, daily standards and the multi-store roster. Candidates must tick that they've read it and are happy to work at different Colombo stores.
+- **Knowledge check** from the Divide Barista Exam, auto-marked (answers never reach the browser). Trainees may answer "Not sure yet" on coffee questions.
+- Questions from past interviews: busy hours, what makes a good barista, why Divide; seniors also answer dial-in, training and complaint scenarios.
+- Multi-store, commute, full/part-time and shift (opening, closing, weekends, poya) questions — unwillingness to rotate stores or work weekends is a red flag.
+- Entry level: CV optional and "this would be my first job" allowed. Senior: CV and work history required.
+- Scoring — Trainee: knowledge 25, willingness on tasks 20, multi-store 15, shifts 15, experience 10, languages 5, start 5, salary 5. Senior: experience 15, knowledge 20, tasks 20, training/leading 10, latte art 5, multi-store 10, shifts 10, start 5, salary 5.
+
+### Onboarding
+
+When a candidate is at **Offer** or **Hired**, their page shows an Onboarding card: start date/time, first-day store, a tick-list (offer letter, NIC, bank, uniform, roster, POS login, knowledge check 80%+, 3-month review). **Send welcome pack** emails the new starter a link to `/welcome/<token>` with their first day, what to bring, the first-week training plan, a Divide refresher, and a form for NIC, address, emergency contact, bank details and T-shirt size (visible to admins only).
+
 ### Scoring: Accountant (closed)
 | Area | Points |
 |---|---|

@@ -7,12 +7,28 @@ import { getRole } from "@/lib/roles";
 import { TASK_ANSWERS, ageFrom, noticeLabel, type Question } from "@/lib/roles/types";
 import { getSettings } from "@/lib/settings";
 import { fmtDateTime } from "@/lib/time";
-import { cancelInterviewAction, deleteAction, inviteAction, rejectAction, saveReviewAction } from "./actions";
+import { cancelInterviewAction, deleteAction, inviteAction, rejectAction, saveOnboardingAction, saveReviewAction, sendWelcomeAction } from "./actions";
 import { StatusSelect } from "./StatusSelect";
 import { ConfirmSubmit } from "@/components/ConfirmSubmit";
+import { fmtStart } from "@/lib/candidates";
+import { ALL_STORES } from "@/lib/stores";
+
+const GENERIC_CHECKLIST = ["Offer letter signed", "NIC copy received", "Bank details received (salary, EPF / ETF)", "Added to payroll", "System access set up", "3-month review"];
 
 function answerLabel(q: Question, v: string | string[] | undefined) {
   if (v === undefined || (Array.isArray(v) && !v.length)) return "—";
+  if (q.type === "quiz" || q.type === "quizmulti") {
+    const right = Array.isArray(q.answer) ? q.answer : [q.answer];
+    const given = Array.isArray(v) ? v : [v];
+    const ok = given.length === right.length && right.every((r) => given.includes(r!));
+    const lbl = (x: string) => q.options?.find((o) => o.value === x)?.label ?? x;
+    return (
+      <>
+        <span className={ok ? "quiz-ok" : "quiz-bad"}>{ok ? "✓" : "✗"}</span> {given.map(lbl).join(", ")}
+        {!ok && <span className="tiny"> · correct: {right.map((r) => lbl(r!)).join(", ")}</span>}
+      </>
+    );
+  }
   if (q.type === "yesno") return v === "yes" ? "Yes" : "No";
   const list = Array.isArray(v) ? v : [v];
   return list.map((x) => q.options?.find((o) => o.value === x)?.label ?? x).join(", ");
@@ -68,7 +84,14 @@ export default async function CandidatePage({ params }: { params: Promise<{ id: 
             </dl>
           </div>
 
-          {a.work && (
+          {a.work?.firstJob && (
+            <div className="card">
+              <h2>Work history</h2>
+              <p className="small" style={{ margin: 0 }}>This would be their first job.</p>
+            </div>
+          )}
+
+          {a.work && !a.work.firstJob && (
             <div className="card">
               <h2>Work history</h2>
               <dl className="kv">
@@ -201,6 +224,63 @@ export default async function CandidatePage({ params }: { params: Promise<{ id: 
               </details>
             )}
           </div>
+
+          {(["offer", "hired"].includes(c.status) || c.onboarding) && (() => {
+            const o = c.onboarding;
+            const checklist = role.onboarding?.checklist ?? GENERIC_CHECKLIST;
+            const done = o?.done ?? [];
+            const d = o?.details;
+            const base = (process.env.BASE_URL || "http://localhost:3000").replace(/\/$/, "");
+            return (
+              <div className="card stack">
+                <h2 style={{ margin: 0 }}>Onboarding</h2>
+                <form action={saveOnboardingAction.bind(null, c.id)} className="stack">
+                  <div className="grid2">
+                    <label className="field"><span className="lbl">Start date</span><input type="date" name="startDate" defaultValue={o?.startDate} /></label>
+                    <label className="field"><span className="lbl">Start time</span><input type="time" name="startTime" defaultValue={o?.startTime ?? "08:00"} /></label>
+                  </div>
+                  <label className="field">
+                    <span className="lbl">First-day store</span>
+                    <select name="store" defaultValue={o?.store ?? role.onboarding?.defaultStore ?? ""}>
+                      <option value="">—</option>
+                      {ALL_STORES.map((st) => <option key={st}>{st}</option>)}
+                    </select>
+                  </label>
+                  <div className="checklist">
+                    <div className="tiny">{done.filter((x) => checklist.includes(x)).length} of {checklist.length} done</div>
+                    {checklist.map((item) => (
+                      <label key={item}><input type="checkbox" name="done" value={item} defaultChecked={done.includes(item)} /> {item}</label>
+                    ))}
+                  </div>
+                  <button className="btn" type="submit">Save onboarding</button>
+                </form>
+                <form action={sendWelcomeAction.bind(null, c.id)}>
+                  <ConfirmSubmit className="btn primary" message={`Email ${a.name.split(" ")[0]} their welcome pack${o?.startDate ? ` (starting ${fmtStart(o)})` : ""}? Save any date / store changes first. This also marks them as hired.`}>
+                    {o?.sentAt ? "Resend welcome pack" : "Send welcome pack"}
+                  </ConfirmSubmit>
+                </form>
+                <div className="tiny">
+                  The welcome pack emails their first day, what to bring, the first-week plan and a link to send their NIC, bank and emergency contact details.
+                  {o?.sentAt && <> Sent {fmtDateTime(o.sentAt)}.</>}
+                </div>
+                {o?.token && <div className="tiny">Welcome page: <code style={{ wordBreak: "break-all" }}>{base}/welcome/{o.token}</code></div>}
+                {d ? (
+                  <details>
+                    <summary className="small">New starter details <span className="tiny">· received {o?.submittedAt ? fmtDateTime(o.submittedAt) : ""}</span></summary>
+                    <dl className="kv small" style={{ marginTop: 8 }}>
+                      <dt>NIC</dt><dd>{d.nic}</dd>
+                      <dt>Address</dt><dd>{d.address}</dd>
+                      <dt>Emergency</dt><dd>{d.emergencyName} ({d.emergencyRelation}) · {d.emergencyPhone}</dd>
+                      <dt>Bank</dt><dd>{d.bankName}, {d.bankBranch}</dd>
+                      <dt>Account</dt><dd>{d.accountName} · {d.accountNumber}</dd>
+                      <dt>T-shirt</dt><dd>{d.tshirt}</dd>
+                      {d.health && <><dt>Health</dt><dd>{d.health}</dd></>}
+                    </dl>
+                  </details>
+                ) : o?.sentAt ? <div className="notice">Waiting for their NIC / bank / emergency details.</div> : null}
+              </div>
+            );
+          })()}
 
           <form className="card stack" action={saveReviewAction.bind(null, c.id)}>
             <h2 style={{ margin: 0 }}>Your review</h2>

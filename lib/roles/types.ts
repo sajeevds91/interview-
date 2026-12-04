@@ -4,8 +4,11 @@ export type Question = {
   id: string;
   label: string;
   help?: string;
-  type: "select" | "multi" | "yesno" | "text" | "textarea";
+  /** "quiz" = single choice with a right answer; "quizmulti" = tick all correct answers. Answers never reach the browser. */
+  type: "select" | "multi" | "yesno" | "text" | "textarea" | "quiz" | "quizmulti";
   options?: Option[];
+  /** Correct option value(s) for quiz questions. */
+  answer?: string | string[];
   required?: boolean;
   maxLength?: number;
   placeholder?: string;
@@ -41,7 +44,9 @@ export type WorkHistory = {
   lastFrom?: string; // YYYY-MM
   lastTo?: string; // YYYY-MM, empty = still working there
   stillThere: boolean;
-  lastSalary: number; // LKR per month
+  lastSalary: number; // LKR per month, 0 when firstJob
+  /** No previous job (entry-level roles only). */
+  firstJob?: boolean;
   previousWorkplaces?: string;
   reasonForLeaving?: string;
 };
@@ -81,6 +86,24 @@ export type ScoreResult = {
   band: "strong" | "possible" | "weak";
 };
 
+/** Reading shown to candidates before the knowledge check, so everyone starts knowing the brand. */
+export type Primer = {
+  title: string;
+  intro?: string;
+  blocks: { heading: string; text?: string; bullets?: string[] }[];
+  /** Label for the "I've read this" tick box. */
+  confirm: string;
+};
+
+export type Onboarding = {
+  /** Where day 1 happens unless the offer says otherwise. */
+  defaultStore: string;
+  whatToBring: string[];
+  firstWeek: { day: string; items: string[] }[];
+  /** Admin tick-list, e.g. trainer sign-offs. */
+  checklist: string[];
+};
+
 export type Role = {
   slug: string;
   title: string;
@@ -89,6 +112,13 @@ export type Role = {
   /** Profile question shown as "Background" in the candidate list. */
   headlineQuestion: string;
   salaryPlaceholder: string;
+  cvRequired: boolean;
+  /** Entry-level roles let candidates say this would be their first job. */
+  allowFirstJob: boolean;
+  /** Extra line added to the interview invitation for this role. */
+  interviewNote?: string;
+  primer?: Primer;
+  onboarding?: Onboarding;
   team: string;
   location: string;
   summary: string;
@@ -118,4 +148,35 @@ export function ageFrom(dob?: string, now = new Date()) {
   const m = now.getUTCMonth() - d.getUTCMonth();
   if (m < 0 || (m === 0 && now.getUTCDate() < d.getUTCDate())) age--;
   return age;
+}
+
+/** Fraction of quiz questions answered correctly (multi-answer questions earn partial credit). */
+export function quizScore(questions: Question[], answers: Record<string, string | string[]>) {
+  const qs = questions.filter((q) => q.type === "quiz" || q.type === "quizmulti");
+  if (!qs.length) return { ratio: 0, correct: 0, total: 0 };
+  let got = 0;
+  let correct = 0;
+  for (const q of qs) {
+    const right = Array.isArray(q.answer) ? q.answer : [q.answer];
+    const given = answers[q.id];
+    if (q.type === "quiz") {
+      if (given === right[0]) { got++; correct++; }
+    } else {
+      const picks = Array.isArray(given) ? given : [];
+      const hits = picks.filter((p) => right.includes(p)).length;
+      const misses = picks.length - hits;
+      const part = Math.max(0, (hits - misses) / right.length);
+      got += part;
+      if (part === 1) correct++;
+    }
+  }
+  return { ratio: got / qs.length, correct, total: qs.length };
+}
+
+/** Removes quiz answers so the role can be sent to the browser. */
+export function stripAnswers<T extends { profileSections: { questions: Question[] }[] }>(role: T): T {
+  return {
+    ...role,
+    profileSections: role.profileSections.map((s) => ({ ...s, questions: s.questions.map(({ answer, ...q }) => q) })),
+  };
 }

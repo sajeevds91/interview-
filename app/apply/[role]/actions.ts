@@ -22,16 +22,19 @@ export async function submitApplication(roleSlug: string, formData: FormData) {
 
   const { app, errors } = validateApplication(role, raw);
   const file = formData.get("cv");
-  const bytes = file instanceof File ? new Uint8Array(await file.arrayBuffer()) : new Uint8Array();
-  const cvCheck = checkCv(file instanceof File ? file.name : "", bytes);
-  if ("error" in cvCheck) errors.cv = cvCheck.error;
-  if (!app || "error" in cvCheck) return { ok: false as const, errors };
+  const hasFile = file instanceof File && file.size > 0;
+  const bytes = hasFile ? new Uint8Array(await file.arrayBuffer()) : new Uint8Array();
+  const cvCheck = hasFile || role.cvRequired ? checkCv(hasFile ? file.name : "", bytes) : null;
+  if (cvCheck && "error" in cvCheck) errors.cv = cvCheck.error;
+  if (!app || (cvCheck && "error" in cvCheck)) return { ok: false as const, errors };
 
   try {
-    const id = crypto.randomUUID();
-    const name = (file as File).name.replace(/[^\w.\- ()]/g, "_").slice(0, 120);
-    await db.putFile(id, { name, type: cvCheck.mime, size: bytes.length }, Buffer.from(bytes));
-    app.cv = { id, name, type: cvCheck.mime, size: bytes.length };
+    if (cvCheck && hasFile) {
+      const id = crypto.randomUUID();
+      const name = file.name.replace(/[^\w.\- ()]/g, "_").slice(0, 120);
+      await db.putFile(id, { name, type: cvCheck.mime, size: bytes.length }, Buffer.from(bytes));
+      app.cv = { id, name, type: cvCheck.mime, size: bytes.length };
+    }
     await createCandidate(role.slug, app);
   } catch (e) {
     console.error(e);

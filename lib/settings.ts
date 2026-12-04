@@ -39,7 +39,11 @@ export const DEFAULT_SETTINGS: Settings = {
   minNoticeHours: 24,
   salaryBudgetMin: 0,
   salaryBudgetMax: 0,
-  roleBudgets: { "data-entry": { salaryBudgetMin: 30000, salaryBudgetMax: 45000 } },
+  roleBudgets: {
+    "data-entry": { salaryBudgetMin: 30000, salaryBudgetMax: 45000 },
+    barista: { salaryBudgetMin: 30000, salaryBudgetMax: 40000 },
+    "senior-barista": { salaryBudgetMin: 45000, salaryBudgetMax: 65000 },
+  },
   autoInviteThreshold: 0,
   inviteNote: "",
   sendRejectionEmails: true,

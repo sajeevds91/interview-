@@ -1,6 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { accountant } from "../lib/roles/accountant";
+import { baristaSenior, baristaTrainee } from "../lib/roles/barista";
+import { quizScore, stripAnswers } from "../lib/roles/types";
 import type { Application, TaskAnswer } from "../lib/roles/types";
 import { generateSlots } from "../lib/slots";
 import { validateApplication } from "../lib/validate";
@@ -119,8 +121,8 @@ const deIdeal: Application = {
 };
 const deBudget = { salaryBudgetMin: 30000, salaryBudgetMax: 45000 };
 
-test("only the data entry role is open; accountant is closed", () => {
-  assert.deepEqual(OPEN_ROLES.map((r) => r.slug), ["data-entry"]);
+test("barista, senior barista and data entry are open; accountant is closed", () => {
+  assert.deepEqual(OPEN_ROLES.map((r) => r.slug), ["barista", "senior-barista", "data-entry"]);
   assert.ok(ROLES.some((r) => r.slug === "accountant" && !r.active));
   assert.equal(dataEntry.salaryPlaceholder, "35,000");
 });
@@ -155,4 +157,121 @@ test("CV checks: type, size and file signature", () => {
 test("age from date of birth", () => {
   assert.equal(ageFrom("2000-12-05", new Date("2026-12-04T00:00:00Z")), 25);
   assert.equal(ageFrom("2000-12-04", new Date("2026-12-04T00:00:00Z")), 26);
+});
+
+/* ---------------- Baristas ---------------- */
+
+const qs = (r: typeof baristaTrainee) => r.profileSections.flatMap((x) => x.questions);
+const rightAnswers = (r: typeof baristaTrainee) =>
+  Object.fromEntries(qs(r).filter((q) => q.answer).map((q) => [q.id, q.answer!]));
+const tasksOf = (r: typeof baristaTrainee, v: TaskAnswer) => Object.fromEntries(r.taskGroups.flatMap((g) => g.tasks.map((t) => [t.id, v])));
+
+const traineeApp: Application = {
+  name: "Kavindi Silva",
+  email: "kavindi@example.com",
+  phone: "0771234567",
+  location: "Rajagiriya",
+  dob: "2004-03-02",
+  work: { firstJob: true, lastEmployer: "", lastJobTitle: "", stillThere: false, lastSalary: 0 },
+  noticePeriod: "immediate",
+  salaryExpectation: 35000,
+  salaryNegotiable: true,
+  profile: {
+    ...rightAnswers(baristaTrainee),
+    experience: "none",
+    sinhala: "fluent",
+    english: "good",
+    short_stints: "0",
+    food_hygiene: "no",
+    why_divide: "I love matcha.",
+    good_barista: "Care.",
+    busy_hours: "Stay calm.",
+    multi_store: "any",
+    commute: "can",
+    availability: "full",
+    shifts: ["opening", "closing", "weekends", "holidays"],
+  },
+  tasks: tasksOf(baristaTrainee, "can_do"),
+};
+const bBudget = { salaryBudgetMin: 30000, salaryBudgetMax: 40000 };
+
+test("quiz scoring: all right = 1, wrong / not sure = 0, partial credit for tick-all", () => {
+  const all = qs(baristaTrainee);
+  assert.equal(quizScore(all, rightAnswers(baristaTrainee)).ratio, 1);
+  const wrong = { ...rightAnswers(baristaTrainee), q_dose: "not_sure", q_beans: ["ona_raspberry_candy", "nescaf_gold"] };
+  const r = quizScore(all, wrong);
+  assert.equal(r.correct, r.total - 2);
+  assert.ok(r.ratio < 1 && r.ratio > 0.8);
+});
+
+test("quiz answers are stripped before the form reaches the browser", () => {
+  const { score, ...rest } = baristaTrainee;
+  const client = stripAnswers(rest);
+  assert.ok(client.profileSections.flatMap((x) => x.questions).every((q) => q.answer === undefined));
+  assert.ok(qs(baristaTrainee).some((q) => q.answer), "original role keeps answers");
+});
+
+test("keen first-job trainee who read the guide scores strong", () => {
+  const r = baristaTrainee.score(traineeApp, bBudget);
+  assert.equal(r.band, "strong", JSON.stringify(r.lines));
+  assert.deepEqual(r.flags, []);
+});
+
+test("trainee red flags: one store only, no weekends, didn't read the guide", () => {
+  const r = baristaTrainee.score(
+    {
+      ...traineeApp,
+      profile: { ...traineeApp.profile, multi_store: "one", shifts: ["opening"], q_iced_price: "rs_1_200", q_top_drink: "cortado", q_greet: "let_a_teammate_deal_with_it", q_waiting: "offer_a_refund_straight_away", q_out_of_stock: "note_it_at_closing_time", q_wastage: "once_a_week", q_beans: [] , q_dose: "not_sure", q_extraction: "not_sure", q_milk_temp: "not_sure", q_flat_white: "not_sure", q_matcha_g: "not_sure", q_taste: [] },
+    },
+    bBudget,
+  );
+  assert.ok(r.flags.includes("Only willing to work at one store"));
+  assert.ok(r.flags.includes("Can't work weekends"));
+  assert.ok(r.flags.some((f) => f.includes("knowledge check")));
+  assert.equal(r.band, "weak");
+});
+
+test("first job: work history not needed for trainees, but required for seniors", () => {
+  const raw = { ...traineeApp, primerRead: true, work: { firstJob: true } };
+  const ok = validateApplication(baristaTrainee, raw);
+  assert.deepEqual(ok.errors, {});
+  assert.equal(ok.app!.work!.firstJob, true);
+  const senior = validateApplication(baristaSenior, raw);
+  assert.ok(senior.errors["work.lastEmployer"]);
+  const unread = validateApplication(baristaTrainee, { ...raw, primerRead: false });
+  assert.ok(unread.errors.primerRead);
+});
+
+test("experienced senior barista scores strong; a fresher applying as senior is flagged", () => {
+  const app: Application = {
+    ...traineeApp,
+    work: { lastEmployer: "Specialty Café", lastJobTitle: "Head Barista", lastFrom: "2022-01", stillThere: true, lastSalary: 50000 },
+    salaryExpectation: 60000,
+    profile: {
+      ...rightAnswers(baristaSenior),
+      barista_years: "2plus",
+      specialty: ["specialty"],
+      latte_art: "rosetta",
+      trained_others: "yes",
+      led_shift: "yes",
+      sinhala: "fluent",
+      english: "confident",
+      short_stints: "0",
+      food_hygiene: "yes",
+      busy_hours: "x", good_barista: "x", shots_fast: "Grind finer.", train_new: "x", complaint: "Remake.", why_divide: "x",
+      multi_store: "any",
+      commute: "nearby",
+      availability: "full",
+      shifts: ["opening", "closing", "weekends", "holidays"],
+    },
+    tasks: tasksOf(baristaSenior, "experienced"),
+  };
+  const budget = { salaryBudgetMin: 45000, salaryBudgetMax: 65000 };
+  const r = baristaSenior.score(app, budget);
+  assert.equal(r.band, "strong");
+  assert.ok(r.total >= 90, String(r.total));
+  assert.deepEqual(r.flags, []);
+  const fresher = baristaSenior.score({ ...app, profile: { ...app.profile, barista_years: "none", trained_others: "no", led_shift: "no" }, tasks: tasksOf(baristaSenior, "cannot") }, budget);
+  assert.ok(fresher.flags.some((f) => f.includes("entry-level")));
+  assert.ok(fresher.total < 60);
 });
