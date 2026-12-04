@@ -2,6 +2,12 @@
 
 Candidates apply online, get an automatic score against what Divide needs, and the people you select book their own online interview.
 
+## Open roles
+- **Data Entry & Reconciliation Operator** (`/apply/data-entry`): open. Asks for date of birth, current/last workplace, dates and the monthly salary received there, and requires a CV upload (PDF, Word, JPG or PNG, max 3 MB). Salary is scored against LKR 35,000 (full marks up to 40,000), not the budget in Settings. Age is shown to you but not scored.
+- **Accountant** (`/apply/accountant`): closed (`open: false` in `lib/roles/accountant.ts`). Existing applicants stay in the dashboard; set `open: true` to reopen.
+
+Uploaded CVs are stored in the database and can only be opened from the admin candidate page.
+
 ## How it works
 
 **For candidates** (`/apply/accountant`), the form has five short steps:

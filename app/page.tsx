@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { PublicHeader } from "@/components/PublicHeader";
-import { ROLES } from "@/lib/roles";
+import { OPEN_ROLES } from "@/lib/roles";
 
 export default function Home() {
   return (
@@ -10,7 +10,8 @@ export default function Home() {
         <h1>Work at Divide</h1>
         <p className="muted">Open roles. Each application takes about 10 minutes.</p>
         <div className="stack" style={{ marginTop: 24 }}>
-          {ROLES.map((r) => (
+          {OPEN_ROLES.length === 0 && <p className="muted">No open roles right now. Please check back soon.</p>}
+          {OPEN_ROLES.map((r) => (
             <div className="card" key={r.slug}>
               <div className="row">
                 <div>

@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { TASK_ANSWERS, type Option, type Question, type Role, type TaskAnswer } from "@/lib/roles/types";
+import { CV_ACCEPT, CV_MAX_BYTES, CV_TYPES, type CvUpload } from "@/lib/cv";
 import { submitApplication } from "./actions";
 
 type ClientRole = Omit<Role, "score">;
@@ -45,6 +46,8 @@ export function ApplicationForm({ role, noticeOptions }: { role: ClientRole; not
   const [step, setStep] = useState(0);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [pending, start] = useTransition();
+  // Kept out of the saved draft: files are too big for localStorage.
+  const [cv, setCv] = useState<CvUpload | null>(null);
 
   const steps = useMemo(
     () => ["About you", ...role.profileSections.map((s) => s.title), "The work at Divide", "Availability & salary"],
@@ -77,11 +80,12 @@ export function ApplicationForm({ role, noticeOptions }: { role: ClientRole; not
       if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(f.email.trim())) e.email = "Please enter a valid email address";
       if (f.phone.replace(/\D/g, "").length < 9) e.phone = "Please enter a valid phone number";
       if (!f.location.trim()) e.location = "Please tell us where you're based";
+      if (role.cvRequired && !cv) e.cvFile = "Please upload your CV";
     } else if (s >= 1 && s < taskStep) {
       for (const q of role.profileSections[s - 1].questions) {
         if (!q.required) continue;
         const v = f.profile[q.id];
-        const empty = Array.isArray(v) ? v.length === 0 : !v || String(v).trim().length < (q.type === "textarea" ? 3 : 1);
+        const empty = q.type === "number" ? !String(v ?? "").replace(/[^\d]/g, "") : Array.isArray(v) ? v.length === 0 : !v || String(v).trim().length < (q.type === "textarea" ? 3 : 1);
         if (empty) e[`profile.${q.id}`] = q.type === "multi" ? "Please choose at least one" : "Please answer this question";
       }
     } else if (s === taskStep) {
@@ -118,7 +122,7 @@ export function ApplicationForm({ role, noticeOptions }: { role: ClientRole; not
     setErrors(e);
     if (Object.keys(e).length) return;
     start(async () => {
-      const res = await submitApplication(role.slug, f);
+      const res = await submitApplication(role.slug, { ...f, cvFile: cv ?? undefined });
       if (res.ok) {
         try {
           localStorage.removeItem(draftKey);
@@ -153,8 +157,11 @@ export function ApplicationForm({ role, noticeOptions }: { role: ClientRole; not
           <Text label="Where are you based?" k="location" f={f} set={set} errors={errors} placeholder="e.g. Nugegoda, Colombo" />
           <div className="grid2">
             <Text label="LinkedIn (optional)" k="linkedin" type="url" f={f} set={set} errors={errors} />
-            <Text label="Link to your CV (optional)" k="cvLink" type="url" f={f} set={set} errors={errors} help="Google Drive / Dropbox link" />
+            {!role.cvRequired && (
+              <Text label="Link to your CV (optional)" k="cvLink" type="url" f={f} set={set} errors={errors} help="Google Drive / Dropbox link" />
+            )}
           </div>
+          {role.cvRequired && <CvField cv={cv} setCv={setCv} error={errors.cvFile} clearError={() => setErrors(({ cvFile, ...rest }) => rest)} />}
           <div className="hp" aria-hidden>
             <input tabIndex={-1} autoComplete="off" value={f.website} onChange={(e) => set("website", e.target.value)} />
           </div>
@@ -222,7 +229,7 @@ export function ApplicationForm({ role, noticeOptions }: { role: ClientRole; not
             <Text label="Earliest start date (optional)" k="earliestStart" type="date" f={f} set={set} errors={errors} />
           )}
           <div className="grid2">
-            <Text label="Expected monthly salary (LKR, gross)" k="salaryExpectation" f={f} set={set} errors={errors} placeholder="e.g. 85,000" inputMode="numeric" />
+            <Text label="Expected monthly salary (LKR, gross)" k="salaryExpectation" f={f} set={set} errors={errors} placeholder={`e.g. ${role.salaryHint ?? "85,000"}`} inputMode="numeric" />
             <div className="field">
               <span className="lbl" style={{ fontWeight: 600, display: "block", marginBottom: 6 }}>Is this negotiable?</span>
               <Pills options={[{ value: "yes", label: "Yes" }, { value: "no", label: "No" }]} value={f.salaryNegotiable} onChange={(v) => set("salaryNegotiable", v)} />
@@ -313,6 +320,10 @@ function QuestionField({ q, value, onChange, error }: { q: Question; value: any;
       ))}
       {q.type === "yesno" && <Pills options={[{ value: "yes", label: "Yes" }, { value: "no", label: "No" }]} value={value} onChange={onChange} />}
       {q.type === "multi" && <Pills multi options={q.options!} value={value} onChange={onChange} />}
+      {q.type === "date" && <input type="date" value={value ?? ""} max={new Date().toISOString().slice(0, 10)} onChange={(e) => onChange(e.target.value)} />}
+      {q.type === "number" && (
+        <input type="text" inputMode="numeric" value={value ?? ""} placeholder={q.placeholder} onChange={(e) => onChange(e.target.value)} />
+      )}
       {q.type === "text" && <input type="text" value={value ?? ""} maxLength={q.maxLength} placeholder={q.placeholder} onChange={(e) => onChange(e.target.value)} />}
       {q.type === "textarea" && (
         <>
@@ -321,6 +332,40 @@ function QuestionField({ q, value, onChange, error }: { q: Question; value: any;
         </>
       )}
       {error && <div className="err">{error}</div>}
+    </div>
+  );
+}
+
+function CvField({ cv, setCv, error, clearError }: { cv: CvUpload | null; setCv: (c: CvUpload | null) => void; error?: string; clearError: () => void }) {
+  const [localErr, setLocalErr] = useState("");
+  function pick(file: File | undefined) {
+    setLocalErr("");
+    if (!file) return;
+    if (!CV_TYPES[file.type]) return setLocalErr("Please upload a PDF, Word document, JPG or PNG");
+    if (file.size > CV_MAX_BYTES) return setLocalErr("That file is over 3 MB. Please upload a smaller file (a PDF usually works).");
+    const reader = new FileReader();
+    reader.onload = () => {
+      const data = String(reader.result).split(",")[1] ?? "";
+      setCv({ name: file.name, type: file.type, data });
+      clearError();
+    };
+    reader.onerror = () => setLocalErr("Couldn't read that file. Please try again.");
+    reader.readAsDataURL(file);
+  }
+  const err = localErr || error;
+  return (
+    <div className={`field ${err ? "has-err" : ""}`}>
+      <span className="lbl">Upload your CV <span className="muted">(required)</span></span>
+      <span className="help">PDF, Word, JPG or PNG · max 3 MB</span>
+      {cv ? (
+        <div className="row small" style={{ gap: 10 }}>
+          <span>📄 {cv.name}</span>
+          <button type="button" className="btn sm" onClick={() => setCv(null)}>Change</button>
+        </div>
+      ) : (
+        <input type="file" accept={CV_ACCEPT} onChange={(e) => pick(e.target.files?.[0])} />
+      )}
+      {err && <div className="err">{err}</div>}
     </div>
   );
 }

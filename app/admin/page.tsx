@@ -2,7 +2,7 @@ import Link from "next/link";
 import { Score, Stars, StatusBadge, lkr } from "@/components/ui";
 import { listCandidates, STATUSES } from "@/lib/candidates";
 import { emailConfigured } from "@/lib/email";
-import { ROLES, getRole } from "@/lib/roles";
+import { OPEN_ROLES, ROLES, getRole } from "@/lib/roles";
 import { noticeLabel } from "@/lib/roles/types";
 import { fmtDateTime } from "@/lib/time";
 
@@ -42,7 +42,7 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
       <div className="row" style={{ marginBottom: 16 }}>
         <h1 style={{ margin: 0 }}>Candidates</h1>
         <span className="spacer" />
-        {ROLES.map((r) => (
+        {OPEN_ROLES.map((r) => (
           <Link key={r.slug} className="btn sm" href={`/apply/${r.slug}`} target="_blank">Open {r.title} form ↗</Link>
         ))}
       </div>
@@ -79,7 +79,7 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
         {ROLES.length > 1 && (
           <select name="role" defaultValue={sp.role ?? ""} style={{ width: "auto" }}>
             <option value="">All roles</option>
-            {ROLES.map((r) => <option key={r.slug} value={r.slug}>{r.title}</option>)}
+            {ROLES.map((r) => <option key={r.slug} value={r.slug}>{r.title}{r.open === false ? " (closed)" : ""}</option>)}
           </select>
         )}
         <select name="status" defaultValue={sp.status ?? "active"} style={{ width: "auto" }}>
@@ -123,7 +123,8 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
               )}
               {list.map((c) => {
                 const role = getRole(c.role);
-                const qual = role?.profileSections[0].questions.find((q) => q.id === "qualification")?.options?.find((o) => o.value === c.app.profile.qualification)?.label;
+                const qq = role?.profileSections.flatMap((s) => s.questions).find((q) => q.id === "qualification" || q.id === "education");
+                const qual = qq?.options?.find((o) => o.value === c.app.profile[qq.id])?.label;
                 return (
                   <tr key={c.id}>
                     <td><Score s={c.score} /></td>

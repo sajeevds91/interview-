@@ -346,6 +346,7 @@ function score(app: Application, settings: ScoreSettings): ScoreResult {
 export const accountant: Role = {
   slug: "accountant",
   title: "Accountant",
+  open: false, // closed Dec 2026 — existing applicants remain in the dashboard
   team: "Finance",
   location: "Colombo, Sri Lanka · on-site with outlet visits",
   summary:

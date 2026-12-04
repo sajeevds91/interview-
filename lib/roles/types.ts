@@ -4,7 +4,7 @@ export type Question = {
   id: string;
   label: string;
   help?: string;
-  type: "select" | "multi" | "yesno" | "text" | "textarea";
+  type: "select" | "multi" | "yesno" | "text" | "textarea" | "date" | "number";
   options?: Option[];
   required?: boolean;
   maxLength?: number;
@@ -40,6 +40,8 @@ export type Application = {
   location: string;
   linkedin?: string;
   cvLink?: string;
+  /** Uploaded CV, stored separately in the "cv_files" collection. */
+  cvFile?: { id: string; name: string; type: string; size: number };
   noticePeriod: string;
   earliestStart?: string;
   salaryExpectation: number;
@@ -66,6 +68,12 @@ export type ScoreResult = {
 export type Role = {
   slug: string;
   title: string;
+  /** false = closed: hidden from the careers page and no new applications. Existing candidates stay in the dashboard. */
+  open?: boolean;
+  /** Applicants must upload a CV file. */
+  cvRequired?: boolean;
+  /** Example shown in the expected-salary box, e.g. "35,000". */
+  salaryHint?: string;
   team: string;
   location: string;
   summary: string;

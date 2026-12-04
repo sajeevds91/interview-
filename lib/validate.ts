@@ -37,6 +37,17 @@ export function validateApplication(role: Role, raw: any): { app?: Application; 
         if (s && !allowed.includes(s)) errors[`profile.${q.id}`] = "Invalid choice";
         else if (q.required && !s) errors[`profile.${q.id}`] = "Please choose an option";
         if (s) profile[q.id] = s;
+      } else if (q.type === "date") {
+        const s = str(v, 10);
+        const d = /^\d{4}-\d{2}-\d{2}$/.test(s) ? new Date(s + "T00:00:00Z") : null;
+        const age = d && !isNaN(+d) ? (Date.now() - +d) / (365.25 * 864e5) : NaN;
+        if (q.required && !s) errors[`profile.${q.id}`] = "Please enter a date";
+        else if (s && !(age >= 16 && age <= 80)) errors[`profile.${q.id}`] = "Please check this date";
+        if (s) profile[q.id] = s;
+      } else if (q.type === "number") {
+        const raw = String(v ?? "").replace(/[^\d.]/g, "");
+        if (q.required && raw === "") errors[`profile.${q.id}`] = "Please enter an amount";
+        if (raw !== "") profile[q.id] = String(Math.round(Number(raw)));
       } else {
         const s = str(v, q.maxLength ?? 500);
         if (q.required && s.length < 3) errors[`profile.${q.id}`] = "Please answer this question";
